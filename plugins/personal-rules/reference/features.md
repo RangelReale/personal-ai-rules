@@ -17,7 +17,7 @@ Paths: `${CLAUDE_PLUGIN_ROOT}` is this plugin's folder; templates are in
 version: 0.1.0        # personal-rules version last applied
 stage: early          # early | established
 language: rust        # the main language: android | rust | go | cpp | none
-features: [release, changelog]   # any of: ci, release, changelog, dependabot, license
+features: [release, changelog]   # any of: ci, release, changelog, dependabot, license, update-check
 release-environment: release     # environment with the signing secrets; '' = repository secrets
 custom: []            # features whose workflow the repository writes itself: ci, release
 ci-check: CI result   # the check branch protection requires (default `CI result`)
@@ -238,6 +238,28 @@ replacement. `differs` lines name the missing piece.
 - `LICENSE` is the MIT text of `templates/repo/LICENSE-MIT` (`__YEAR__`: the year of the first
   commit, or this year for a new repository). Rust: `license = "MIT"` in `[workspace.package]`.
 - An existing different license: report only; never replace it.
+
+### `update-check`
+
+The app tells its users when a newer version is out, from a manifest that each release attaches
+(`update.json`, schema in `reference/update-manifest.schema.json`; background in this repository's
+`docs/research/update-check-via-github-releases.md`). Needs `release`. Added only on request;
+there is no `add-*` command yet: add the lines below and the feature to the record's `features`.
+Leave it out of the "Not opted in" line.
+
+- `release.yml`'s `publish` job passes `update-manifest: true` (and optionally `update-assets`)
+  in its `with:`; `check` counts those lines as part of the template. Without them: add them.
+- Each platform the release builds gets a key in `update.json` (`android`, `ios`,
+  `<os>[-<arch>]`, guessed from the file names). After the first release with it, read the
+  attached `update.json` (`gh release download <tag> -p update.json -O -`): a platform missing
+  from `assets`, or linked to the wrong file (an archive where an installer exists), is `differs`;
+  fix it with `update-assets` lines `<key> <glob>`.
+- With `release` in `custom`: the release attaches an `update.json` that matches the schema, to
+  the release that `releases/latest` points at.
+- The app side (a client that fetches
+  `https://github.com/<owner>/<repo>/releases/latest/download/update.json` at most once a day,
+  compares versions as semver, can be turned off, and fails silently) is not audited yet: report
+  `ℹ️` when no code reads `update.json`.
 
 ## Stage `established`
 
