@@ -8,6 +8,11 @@ the same way this repository already standardises CI and releases.
 The notes come from general knowledge of the tools named here, not from a fresh check of each one.
 Check a library's current README before depending on it.
 
+**Status:** the release side (5.1) is implemented: `update-manifest` in `release-publish.yml`, the
+schema in `plugins/personal-rules/reference/update-manifest.schema.json`, and the `update-check`
+feature in `features.md`. The app clients (5.2) are still to do, as templates that an
+`add-update-check` command copies into each app rather than libraries in this repository.
+
 ## Summary
 
 - **No single standard exists.** Every ecosystem has its own updater, but they nearly all use the

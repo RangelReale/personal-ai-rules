@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/RangelReale/personal-ai-rules/plugins/personal-rules/reference/update-manifest.schema.json",
+  "title": "update.json",
+  "description": "What a release tells apps about itself, attached by release-publish.yml with update-manifest: true. Apps fetch it from https://github.com/<owner>/<repo>/releases/latest/download/update.json (prereleases are never 'latest'). Clients ignore fields they do not know; a breaking change raises schema.",
+  "type": "object",
+  "required": ["schema", "version", "tag", "published", "prerelease", "notes", "url", "assets"],
+  "properties": {
+    "schema": { "const": 1 },
+    "version": {
+      "description": "Semantic version, without the leading v",
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"
+    },
+    "tag": { "type": "string", "pattern": "^v[0-9]" },
+    "published": { "description": "UTC time of the release run", "type": "string", "format": "date-time" },
+    "prerelease": { "type": "boolean" },
+    "notes": {
+      "description": "The version's CHANGELOG.md section, in Markdown; empty when GitHub generated the notes (show url instead)",
+      "type": "string"
+    },
+    "url": { "description": "The release page", "type": "string", "format": "uri" },
+    "assets": {
+      "description": "One download per platform. Keys: android, ios, or <os>[-<arch>] with os windows, macos or linux and arch x86_64, aarch64, x86 or universal; update-assets may add others. A client looks up <os>-<arch>, then <os>, and links url when neither is there.",
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z0-9]+(-[a-z0-9_]+)*$" },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["name", "url", "sha256", "size"],
+        "properties": {
+          "name": { "type": "string" },
+          "url": { "type": "string", "format": "uri" },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "size": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  }
+}

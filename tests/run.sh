@@ -163,6 +163,48 @@ RUNNER_TEMP=$tmp VERSION=1.2.0 CHANGELOG=CHANGELOG.md bash "$tmp/notes.sh" > /de
 expect "notes first line" "$(head -1 "$tmp/notes.md")" "### Added"
 expect "notes stop at next section" "$(grep -c 'later' "$tmp/notes.md")" 0
 
+# --- release-publish.yml: update.json
+step_script "$W/release-publish.yml" "name: Update manifest" > "$tmp/update.sh"
+mkdir -p "$tmp/u/dist" && cd "$tmp/u" || exit 1
+cp "$tmp/notes.md" .
+for f in app-1.2.0-x86_64-pc-windows-msvc.zip app-1.2.0-x86_64-unknown-linux-gnu.tar.gz \
+  app-1.2.0-aarch64-apple-darwin.tar.gz App-1.2.0-win64.exe app-v1.2.0.apk App-1.2.0.dmg \
+  SHA256SUMS.txt app-1.2.0-x86_64-pc-windows-msvc.zip.sig; do
+  echo "$f" > "dist/$f"
+done
+update() { # prints the exit code; update.json is in $tmp/u
+  rm -f update.json
+  RUNNER_TEMP=$tmp/u TAG=v1.2.0 VERSION=1.2.0 PRERELEASE=${PRERELEASE:-false} \
+    UPDATE_ASSETS=${UPDATE_ASSETS:-} SERVER_URL=https://github.com GH_REPO=o/app \
+    bash "$tmp/update.sh" > out 2>&1
+  echo $?
+}
+uj() { jq -r "$1" update.json | tr -d '\r' | tr '\n' ' ' | sed 's/ $//'; }
+expect "update.json: written" "$(update)" 0
+expect "update.json: platforms from file names" "$(uj '.assets | keys[]')" \
+  "android linux-x86_64 macos macos-aarch64 windows-x86_64"
+expect "update.json: an installer before an archive" "$(uj '.assets["windows-x86_64"].name')" "App-1.2.0-win64.exe"
+expect "update.json: collision warned" "$(grep -c '::warning::' out)" 1
+expect "update.json: asset url" "$(uj '.assets.android.url')" \
+  "https://github.com/o/app/releases/download/v1.2.0/app-v1.2.0.apk"
+expect "update.json: sha256 and size" "$(uj '.assets.android | "\(.sha256) \(.size)"')" \
+  "$(sha256sum dist/app-v1.2.0.apk | cut -d' ' -f1) $(wc -c < dist/app-v1.2.0.apk | tr -d ' ')"
+expect "update.json: fields" "$(uj '"\(.schema) \(.version) \(.tag) \(.prerelease) \(.url)"')" \
+  "1 1.2.0 v1.2.0 false https://github.com/o/app/releases/tag/v1.2.0"
+expect "update.json: notes" "$(jq -r .notes update.json | head -1 | tr -d '\r')" "### Added"
+schema="$root/plugins/personal-rules/reference/update-manifest.schema.json"
+expect "update.json: has every field the schema requires" \
+  "$(jq -r --argjson s "$(cat "$schema")" '. as $m | [$s.required[] | select(. as $k | $m | has($k) | not)] | length' update.json | tr -d '\r')" 0
+expect "update.json: no extra fields" \
+  "$(jq -r --argjson s "$(cat "$schema")" '[keys[] | select(. as $k | $s.properties | has($k) | not)] | length' update.json | tr -d '\r')" 0
+expect "update.json: prerelease" "$(PRERELEASE=true update) $(uj .prerelease)" "0 true"
+expect "update.json: update-assets" "$(UPDATE_ASSETS=$'windows-x86_64 *.zip\n android *.apk\n' update) $(uj '[.assets | to_entries[] | "\(.key)=\(.value.name)"] | join(" ")')" \
+  "0 android=app-v1.2.0.apk windows-x86_64=app-1.2.0-x86_64-pc-windows-msvc.zip"
+expect "update.json: update-assets glob without a file fails" "$(UPDATE_ASSETS='linux-x86_64 *.AppImage' update)" 1
+expect "update.json: update-assets bad key fails" "$(UPDATE_ASSETS='Windows *.zip' update)" 1
+rm -rf dist
+expect "update.json: no files" "$(update) $(uj '.assets | length')" "0 0"
+
 # --- wait-pr.sh, against a fake gh that replays one line per poll: <state>|<all checks>|<required>
 mkdir -p "$tmp/w/bin" && cd "$tmp/w" || exit 1
 cat > bin/gh <<'EOF'
