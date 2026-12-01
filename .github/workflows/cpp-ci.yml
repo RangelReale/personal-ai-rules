@@ -88,7 +88,7 @@ jobs:
 
       - name: ccache
         if: inputs.ccache != 'false'
-        uses: hendrikmuhs/ccache-action@v1.2.24
+        uses: hendrikmuhs/ccache-action@v1.2.26
         with:
           key: ${{ matrix.os }}-${{ matrix.preset }}
           max-size: 500M
