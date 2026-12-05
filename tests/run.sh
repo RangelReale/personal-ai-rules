@@ -280,9 +280,11 @@ expect "wait-pr: already merged" "$(PR_STATE=MERGED wait_pr "UNKNOWN|[$OK]|[]")"
 cd "$root" || exit 1
 size=$(wc -c < plugins/personal-rules/rules/AGENTS.md)
 if [ "$size" -lt 9000 ]; then pass "rules/AGENTS.md is $size bytes"; else fail "rules/AGENTS.md size" "$size bytes, keep it under 9000"; fi
-v_claude=$(jq -r .version plugins/personal-rules/.claude-plugin/plugin.json)
-v_agy=$(jq -r .version plugins/personal-rules/plugin.json)
-expect "plugin.json versions match" "$v_agy" "$v_claude"
+for field in name version description homepage repository; do
+  v_claude=$(jq -r ".$field" plugins/personal-rules/.claude-plugin/plugin.json)
+  v_agy=$(jq -r ".$field" plugins/personal-rules/plugin.json)
+  expect "plugin.json .$field matches" "$v_agy" "$v_claude"
+done
 
 echo
 if [ "$fails" -eq 0 ]; then echo "all tests passed"; else echo "$fails test(s) failed"; exit 1; fi

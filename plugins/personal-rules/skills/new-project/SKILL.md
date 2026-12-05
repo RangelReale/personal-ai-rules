@@ -10,7 +10,7 @@ disable-model-invocation: true
 The reference for every file is [reference/features.md](../../reference/features.md)
 (`${CLAUDE_PLUGIN_ROOT}/reference/features.md`).
 
-1. Ask, in one `AskUserQuestion` / `ask_question` call:
+1. Ask, in one call to your interactive question tool (`AskUserQuestion` / `ask_question`):
    - the main language: `android`, `rust`, `go`, `cpp` or `none` (it holds the version);
    - the components (multi-select, none by default): an Android app, an iOS app and/or another
      platform's port (`other`: a TV, a console) in their own folders, built on the main code. Then

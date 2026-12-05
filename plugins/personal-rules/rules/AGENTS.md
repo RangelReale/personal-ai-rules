@@ -1,7 +1,7 @@
 # Personal rules (always on)
 
-These rules come from the `personal-rules` plugin and apply to every repository. A repository's own
-`CLAUDE.md`, `AGENTS.md` or `GEMINI.md` wins where it conflicts.
+These rules come from the `personal-rules` plugin and apply to every repository. A target
+repository's own `CLAUDE.md`, `AGENTS.md` or `GEMINI.md` wins where it conflicts.
 
 ## Worktrees
 
@@ -11,8 +11,8 @@ These rules come from the `personal-rules` plugin and apply to every repository.
   on a new branch). Without that tool: `git worktree add -b <branch> .claude/worktrees/<branch> master`.
 - Keep the main checkout on a clean `master` (or `main`): never edit, build, switch branches or commit
   there.
-- Subagents that write code start in an isolated worktree or workspace (`isolation: "worktree"` or
-  `Workspace: "share"`); read-only agents may share a checkout.
+- Subagents that write code start in an isolated worktree or workspace (`isolation: "worktree"` in
+  Claude Code, or a non-inherited isolated workspace); read-only agents may share a checkout.
 - Read-only work (reading code, answering questions) needs no worktree.
 - After the merge: remove the worktree (`ExitWorktree` with `remove`, or `git worktree remove`) and
   delete the branch.
