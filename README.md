@@ -102,8 +102,9 @@ Signing secrets (the Android keystore, macOS certificates) live in the GitHub en
 tags. Existing repositories can keep repository secrets: `release-environment: ''` in the record.
 Secret values cannot be read back, so moving them means entering each one again
 (`gh secret set NAME --env release`) and deleting the repository secret. The reusable signing
-workflows declare the environment themselves (callers cannot pass environment secrets) and read
-the secrets by name through `secrets: inherit`.
+workflows declare the environment themselves (callers cannot pass environment secrets) and take
+the secrets by name under `secrets:` (`secrets: inherit` does not reach them from a repository of
+another owner, such as an organization).
 
 ### Stages
 

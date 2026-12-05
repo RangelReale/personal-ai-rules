@@ -21,10 +21,15 @@ REPO = "RangelReale/personal-ai-rules/.github/workflows"
 REF = "__RULES_REF__"
 
 # Signing jobs: the secrets ANDROID_* come from the `release-environment` of the record (normally
-# `release`) or, when it is empty, from repository secrets.
+# `release`) or, when it is empty, from repository secrets. They are passed by name: `secrets:
+# inherit` reaches this repository's workflows only from callers of the same owner.
 ENVIRONMENT = """      # GitHub environment with the signing secrets ('' = repository secrets).
       environment: '__RELEASE_ENVIRONMENT__'
-    secrets: inherit
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 """
 
 LANGS = {
