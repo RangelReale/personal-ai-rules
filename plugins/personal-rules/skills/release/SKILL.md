@@ -21,7 +21,7 @@ disable-model-invocation: true
    - `go`, `android`: nothing, the tag is the version;
    - components: nothing, they take the tag's version;
    - `changelog`, final versions only: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/changelog.sh" release
-     <version>` merges the fragments into `CHANGELOG.md` and deletes them. A prerelease
+     <version>` (or `../../scripts/changelog.sh` relative to this skill) merges the fragments into `CHANGELOG.md` and deletes them. A prerelease
      (`X.Y.Z-rc.N`) leaves the fragments for the final version; its notes are generated.
    If nothing changed (a prerelease of Go or Android), skip to step 6 and tag `master`.
 4. Commit: `chore(release): v<version>`.

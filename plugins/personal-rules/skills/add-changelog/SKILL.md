@@ -6,7 +6,8 @@ disable-model-invocation: true
 
 # Add `changelog`
 
-1. Read the `changelog` section of `${CLAUDE_PLUGIN_ROOT}/reference/features.md` and
+1. Read the `changelog` section of [reference/features.md](../../reference/features.md)
+   (`${CLAUDE_PLUGIN_ROOT}/reference/features.md`) and
    `.github/personal-rules.yml` (if the record is missing, create it as the reference says, after
    the user confirms the guess).
 2. Audit only the `changelog` items and show what is `ok`, `differs` or `missing`. If all are `ok`,

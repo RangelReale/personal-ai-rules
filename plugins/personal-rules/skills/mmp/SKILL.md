@@ -45,7 +45,7 @@ on a failure: never merge a red branch.
 
 ## 4a. Stage `early`: merge locally and push
 
-1. `ExitWorktree` with `action: "keep"`.
+1. `ExitWorktree` with `action: "keep"` (without that tool, run the next steps in the main checkout).
 2. In the main checkout: `git status --short --branch` must show a clean `master`; else stop.
 3. `git pull --ff-only origin master`; if it cannot fast-forward, stop.
 4. `git merge --no-ff <branch> -m "Merge branch '<branch>': <one-line summary>"` (match
@@ -60,7 +60,7 @@ on a failure: never merge a red branch.
    The body says what changes and why, which checks ran locally and which did not, then the pull
    request attribution. Several commits take a title of their own for the whole branch.
 3. Wait, in the background, after the last push:
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wait-pr.sh" <n>`.
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wait-pr.sh" <n>` (or `../../scripts/wait-pr.sh` relative to this skill).
    It returns only when no check is pending, including checks that are not required and a
    required check whose workflow has not started yet, and counts only the newest run of each
    check (a run cancelled by a newer push or label can leave a stale failed `CI result` behind).

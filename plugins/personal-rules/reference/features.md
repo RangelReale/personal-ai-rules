@@ -4,12 +4,12 @@ The single definition of "correct" for `/personal-rules:check`, `/personal-rules
 `/personal-rules:establish` and the `add-*` commands. Each item has an id, what to check, and how
 to fix it. Fixes are idempotent: they add what is missing and keep the project's own additions.
 
-Paths: `${CLAUDE_PLUGIN_ROOT}` is this plugin's folder; templates are in
-`${CLAUDE_PLUGIN_ROOT}/templates/`.
+Paths: `${CLAUDE_PLUGIN_ROOT}` is this plugin's folder (`..` from this file, `../..` from any
+`SKILL.md`); templates are in `${CLAUDE_PLUGIN_ROOT}/templates/`.
 
 **Rules ref.** Caller workflows pin this repository's reusable workflows to a tag. The ref is
-`v` + the `version` in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`; replace every
-`__RULES_REF__` in a template with it (for example `v0.1.0`).
+`v` + the `version` in `${CLAUDE_PLUGIN_ROOT}/plugin.json` (same as `.claude-plugin/plugin.json`);
+replace every `__RULES_REF__` in a template with it (for example `v0.1.0`).
 
 ## The record: `.github/personal-rules.yml`
 

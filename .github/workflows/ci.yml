@@ -26,7 +26,9 @@ jobs:
   changes:
     uses: ./.github/workflows/changes.yml
     with:
-      version-files: plugins/personal-rules/.claude-plugin/plugin.json
+      version-files: |
+        plugins/personal-rules/.claude-plugin/plugin.json
+        plugins/personal-rules/plugin.json
       # The plugin is mostly Markdown (rules, skills), and it is the code here.
       code-paths: plugins/ tests/ scripts/
 
@@ -60,7 +62,8 @@ jobs:
       - name: JSON
         run: |
           for f in .claude-plugin/marketplace.json plugins/personal-rules/.claude-plugin/plugin.json \
-                   plugins/personal-rules/hooks/hooks.json plugins/personal-rules/templates/github/*.json; do
+                   plugins/personal-rules/plugin.json plugins/personal-rules/hooks/hooks.json \
+                   plugins/personal-rules/templates/github/*.json; do
             jq empty "$f" || { echo "::error file=$f::invalid JSON"; exit 1; }
           done
 
