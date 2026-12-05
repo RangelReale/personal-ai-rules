@@ -9,9 +9,11 @@ name: android-release
 # A debug-signed APK is never published: missing secrets or a debug certificate fail the job.
 #
 # Secrets, read by name: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
-# ANDROID_KEY_PASSWORD. Callers pass `secrets: inherit`. With `environment` set (normally
-# `release`), the job runs in that environment and gets its secrets; empty, it uses repository
-# secrets. Environment secrets cannot be passed from a caller, which is why the job declares it.
+# ANDROID_KEY_PASSWORD. Callers pass them by name (`secrets: inherit` works only when the caller
+# belongs to the same owner as this repository). With `environment` set (normally `release`), the
+# job runs in that environment and its secrets take precedence over the passed ones; empty, the
+# passed repository secrets are used. Environment secrets cannot be passed from a caller, which is
+# why the job declares it.
 on:
   workflow_call:
     inputs:
@@ -54,6 +56,15 @@ on:
         description: The GitHub environment holding the signing secrets; empty for repository secrets
         type: string
         default: ''
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
+      ANDROID_KEY_ALIAS:
+        required: false
+      ANDROID_KEY_PASSWORD:
+        required: false
 
 permissions:
   contents: read
@@ -102,7 +113,7 @@ jobs:
           if [ -z "$KEYSTORE_BASE64" ]; then
             where="repository secrets"
             [ -n "$ENVIRONMENT" ] && where="the secrets of the '$ENVIRONMENT' environment"
-            echo "::error::ANDROID_KEYSTORE_BASE64 is missing from $where (and the caller must pass secrets: inherit); a release APK must be signed."
+            echo "::error::ANDROID_KEYSTORE_BASE64 is missing from $where (and the caller must pass it under secrets:); a release APK must be signed."
             exit 1
           fi
           umask 077
