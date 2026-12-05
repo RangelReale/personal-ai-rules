@@ -3,7 +3,7 @@
 My reusable AI coding rules, so a new repository does not start with the same setup again. It is
 two things:
 
-- a **Claude Code plugin marketplace** (`personal-ai-rules`) with one plugin, `personal-rules`:
+- a **Claude Code and Antigravity plugin** (`personal-rules`, marketplace `personal-ai-rules`):
   always-on rules for every session, per-language skills, and commands that set up, audit and
   release a repository;
 - **reusable GitHub Actions workflows** that project workflows call, pinned to a tag of this
@@ -44,11 +44,33 @@ starting a session and asking "which personal rules are active?".
 Move rules that used to live in `~/.claude/CLAUDE.md` into the plugin, and keep only
 machine-specific notes there.
 
+### In Antigravity
+
+Register the cloned repository's `plugins/` folder globally in `~/.gemini/config/plugins.json` so
+updates arrive automatically when you pull:
+
+```json
+{
+  "entries": [
+    { "path": "<your projects folder>/personal-ai-rules/plugins" }
+  ]
+}
+```
+
+Or install a copy directly via the Antigravity CLI:
+
+```sh
+agy plugin install ./plugins/personal-rules
+```
+
+Antigravity loads `plugins/personal-rules/plugin.json`, applies `rules/AGENTS.md` automatically in
+every session, and exposes all skills in `skills/`.
+
 ## What applies where
 
 | Kind | Where | How it reaches a project |
 |---|---|---|
-| Always-on rules | [`rules/always.md`](plugins/personal-rules/rules/always.md) | A `SessionStart` hook prints it into every session, in every repository; nothing to do per project |
+| Always-on rules | [`rules/AGENTS.md`](plugins/personal-rules/rules/AGENTS.md) | Loaded natively by Antigravity; a `SessionStart` hook prints it into every Claude Code session; nothing to do per project |
 | Language rules | [`skills/{android,rust,go,cpp}`](plugins/personal-rules/skills) | Skills whose descriptions match the project's files; Claude loads them when it works on that kind of code |
 | Optional features | [`reference/features.md`](plugins/personal-rules/reference/features.md) | Commands below, recorded per repository in `.github/personal-rules.yml` |
 

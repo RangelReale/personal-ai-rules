@@ -276,10 +276,15 @@ expect "wait-pr: without protection to read, a lone failed optional check is sti
 expect "wait-pr: conflict" "$(wait_pr "DIRTY|[$P]|[]")" "1 1"
 expect "wait-pr: already merged" "$(PR_STATE=MERGED wait_pr "UNKNOWN|[$OK]|[]")" "3 1"
 
-# --- the always-on rules fit the SessionStart context limit
+# --- the always-on rules fit the SessionStart context limit, and plugin manifests stay in sync
 cd "$root" || exit 1
-size=$(wc -c < plugins/personal-rules/rules/always.md)
-if [ "$size" -lt 9000 ]; then pass "always.md is $size bytes"; else fail "always.md size" "$size bytes, keep it under 9000"; fi
+size=$(wc -c < plugins/personal-rules/rules/AGENTS.md)
+if [ "$size" -lt 9000 ]; then pass "rules/AGENTS.md is $size bytes"; else fail "rules/AGENTS.md size" "$size bytes, keep it under 9000"; fi
+for field in name version description homepage repository; do
+  v_claude=$(jq -r ".$field" plugins/personal-rules/.claude-plugin/plugin.json)
+  v_agy=$(jq -r ".$field" plugins/personal-rules/plugin.json)
+  expect "plugin.json .$field matches" "$v_agy" "$v_claude"
+done
 
 echo
 if [ "$fails" -eq 0 ]; then echo "all tests passed"; else echo "$fails test(s) failed"; exit 1; fi

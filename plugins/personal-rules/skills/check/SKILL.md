@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # Check the repository
 
-1. Read `${CLAUDE_PLUGIN_ROOT}/reference/features.md`: it defines every item, its check and its fix.
+1. Read [reference/features.md](../../reference/features.md) (`${CLAUDE_PLUGIN_ROOT}/reference/features.md`): it defines every item, its check and its fix.
 2. Read `.github/personal-rules.yml`. If it is missing, survey the repository as that file says,
    show the guessed record, and continue only after the user confirms or corrects it.
 3. Audit every item that applies (base, the main language, each component, each feature in

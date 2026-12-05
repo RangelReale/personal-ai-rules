@@ -19,7 +19,9 @@ jobs:
   check:
     uses: ./.github/workflows/release-check.yml
     with:
-      version-files: plugins/personal-rules/.claude-plugin/plugin.json
+      version-files: |
+        plugins/personal-rules/.claude-plugin/plugin.json
+        plugins/personal-rules/plugin.json
 
   publish:
     needs: check

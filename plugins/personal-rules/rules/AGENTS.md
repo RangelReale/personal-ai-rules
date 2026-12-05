@@ -1,7 +1,7 @@
 # Personal rules (always on)
 
-These rules come from the `personal-rules` plugin and apply to every repository. A repository's own
-`CLAUDE.md` or `AGENTS.md` wins where it conflicts.
+These rules come from the `personal-rules` plugin and apply to every repository. A target
+repository's own `CLAUDE.md`, `AGENTS.md` or `GEMINI.md` wins where it conflicts.
 
 ## Worktrees
 
@@ -11,7 +11,8 @@ These rules come from the `personal-rules` plugin and apply to every repository.
   on a new branch). Without that tool: `git worktree add -b <branch> .claude/worktrees/<branch> master`.
 - Keep the main checkout on a clean `master` (or `main`): never edit, build, switch branches or commit
   there.
-- Subagents that write code start with `isolation: "worktree"`; read-only agents may share a checkout.
+- Subagents that write code start in an isolated worktree or workspace (`isolation: "worktree"` in
+  Claude Code, or a non-inherited isolated workspace); read-only agents may share a checkout.
 - Read-only work (reading code, answering questions) needs no worktree.
 - After the merge: remove the worktree (`ExitWorktree` with `remove`, or `git worktree remove`) and
   delete the branch.
@@ -38,8 +39,8 @@ Read `.github/personal-rules.yml`. Its `stage` decides how work reaches `master`
   required check (the record's `ci-check`, default `CI result`) passes and the branch is up to
   date with `master`. Do not pass `--delete-branch` from a worktree; delete the branch after
   removing the worktree.
-- No file: follow the repository's `CLAUDE.md`; if it says nothing, ask before merging, and suggest
-  `/personal-rules:check`.
+- No file: follow the repository's `CLAUDE.md`/`AGENTS.md`; if it says nothing, ask before merging,
+  and suggest `/personal-rules:check`.
 
 When the user asks to "mmp" (merge and push), load the `personal-rules:mmp` skill: it does the
 whole run for either stage, from commit to cleanup.

@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cat \"${CLAUDE_PLUGIN_ROOT}/rules/always.md\""
+            "command": "cat \"${CLAUDE_PLUGIN_ROOT}/rules/AGENTS.md\""
           }
         ]
       }

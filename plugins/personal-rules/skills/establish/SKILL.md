@@ -6,8 +6,8 @@ disable-model-invocation: true
 
 # Establish the repository
 
-The reference is `${CLAUDE_PLUGIN_ROOT}/reference/features.md` (feature `ci`, section "Stage
-`established`").
+The reference is [reference/features.md](../../reference/features.md)
+(`${CLAUDE_PLUGIN_ROOT}/reference/features.md`, feature `ci`, section "Stage `established`").
 
 1. Read `.github/personal-rules.yml`. If `stage` is already `established`, run the stage checks
    and report; stop unless something is missing.
@@ -19,7 +19,8 @@ The reference is `${CLAUDE_PLUGIN_ROOT}/reference/features.md` (feature `ci`, se
 4. Wait for the first `CI` run on `master` to pass (`gh run watch`); the ruleset requires the
    required check (`ci-check` in the record, default `CI result`), so it must exist and be green
    first. On a failure, stop and report it.
-5. Show the user the ruleset from `${CLAUDE_PLUGIN_ROOT}/templates/github/ruleset-master.json`
+5. Show the user the ruleset from [templates/github/ruleset-master.json](../../templates/github/ruleset-master.json)
+   (`${CLAUDE_PLUGIN_ROOT}/templates/github/ruleset-master.json`)
    with `ci-check` filled in (pull requests only, that check required and up to date, no force
    pushes or deletion, admins included, merge commits only) and ask for a yes. Only then:
    `gh api -X POST repos/{owner}/{repo}/rulesets --input <file>`

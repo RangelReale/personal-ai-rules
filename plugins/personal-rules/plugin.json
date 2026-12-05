@@ -1,0 +1,16 @@
+{
+  "name": "personal-rules",
+  "displayName": "Personal Rules",
+  "version": "0.6.0",
+  "description": "Always-on repository rules, Android/Rust/Go/C++ skills, and commands that set up, audit and release a repository.",
+  "author": {
+    "name": "Rangel Reale"
+  },
+  "homepage": "https://github.com/RangelReale/personal-ai-rules",
+  "repository": "https://github.com/RangelReale/personal-ai-rules",
+  "suggestedPrompts": [
+    "Check this repository against my personal rules",
+    "Merge and push this worktree (mmp)",
+    "Cut a new release for this repository"
+  ]
+}
