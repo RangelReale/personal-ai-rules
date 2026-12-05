@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-05
+
+### Added
+
+- Antigravity plugin support (`plugins/personal-rules/plugin.json`, `rules/AGENTS.md`, and dual-compatible skill paths) so the same plugin works in both Claude Code and Antigravity.
+
+### Fixed
+
+- `android-release.yml` declares the four `ANDROID_*` signing secrets, and the Android release
+  templates pass them by name instead of `secrets: inherit`, which does not reach this repository's
+  workflows from a repository of another owner (an organization). `inherit` still works.
+
 ## [0.6.0] - 2026-11-28
 
 ### Added

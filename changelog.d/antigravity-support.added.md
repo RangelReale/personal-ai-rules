@@ -1,1 +1,0 @@
-- Antigravity plugin support (`plugins/personal-rules/plugin.json`, `rules/AGENTS.md`, and dual-compatible skill paths) so the same plugin works in both Claude Code and Antigravity.
