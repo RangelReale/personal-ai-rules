@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] - 2026-12-06
+
+### Added
+
+- `/personal-rules:mmp after PR 38` (also `after #38`, `after 38`, `after 38, 41`) waits for those pull requests to merge, merges master into the branch and runs the checks on the result before the usual merge and push. `after all` waits for every open pull request except drafts and the branch's own.
+
 ## [0.7.0] - 2026-12-05
 
 ### Added
