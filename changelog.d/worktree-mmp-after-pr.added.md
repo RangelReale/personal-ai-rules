@@ -1,1 +1,0 @@
-- `/personal-rules:mmp after PR 38` (also `after #38`, `after 38`, `after 38, 41`) waits for those pull requests to merge, merges master into the branch and runs the checks on the result before the usual merge and push. `after all` waits for every open pull request except drafts and the branch's own.
