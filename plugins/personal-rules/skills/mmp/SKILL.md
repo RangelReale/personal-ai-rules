@@ -1,6 +1,6 @@
 ---
 name: mmp
-description: Merge the current worktree's work into master and push it, the way the repository's stage says - a local merge and push for an early repository, a pull request merged on a green CI result for an established one - then remove the worktree and branch. Use when the user types /mmp or asks to "mmp", "merge and push" or "merge to master".
+description: Merge the current worktree's work into master and push it, the way the repository's stage says - a local merge and push for an early repository, a pull request merged on a green CI result for an established one - then remove the worktree and branch. With "after PR N" (also "after #N", "after N", several as "after 38, 41") or "after all" (every open pull request) it first waits for them to merge, merges master into the branch and checks the combination. Use when the user types /mmp or asks to "mmp", "merge and push" or "merge to master", including "mmp after PR 38" or "mmp after all open PRs".
 model: sonnet
 ---
 
@@ -13,6 +13,12 @@ starts;** a failing step stops the run, and "When the run stops early" says what
 A session isolated in a worktree runs each git command on its own: no `&&`, pipes, here-documents
 or `$(...)` around `git`. Put commit messages and pull request bodies in files in the scratchpad
 (`git commit -F`, `gh pr create --body-file`).
+
+**`after PR N`** (also `after #N`, `after N`; several: `after 38, 41`): this branch builds on
+pull requests that are not merged yet. **`after all`** (or "after all open PRs"): every pull request
+open when the run starts, except drafts and this branch's own. The run commits (steps 1-2), waits
+for them to merge (2a), merges master into the branch (2b), checks the combination (3, never
+skipped), then goes on as usual. Without `after`, skip 2a and 2b.
 
 ## 1. Where the session stands
 
@@ -36,11 +42,35 @@ git log --oneline origin/master..HEAD
   `feat` or `fix`) without a fragment (`git diff --name-only origin/master...HEAD -- changelog.d`),
   write `changelog.d/<branch>.<type>.md` and commit it. Never edit `CHANGELOG.md`.
 
+Everything is committed now, so the merge in 2b needs no stash.
+
+## 2a. With `after`: wait for the pull requests to merge
+
+Run in the background, from the worktree, so the wait costs no turns:
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/wait-merged.sh" <N>[,<N>...]`, or `... wait-merged.sh all`
+(without `${CLAUDE_PLUGIN_ROOT}`, resolve `../../scripts/wait-merged.sh` from this `SKILL.md`'s
+absolute path, as for `wait-pr.sh`). It prints `waiting for: <numbers>` (for `all`, the list it
+took, and any drafts it skipped).
+
+- exit 0: all merged (the output names the merge commits), or `all` found none open. Go on.
+- exit 1: one was closed without merging. Stop and report it: the user decides what happens now.
+- exit 2: some still open after the time limit; run it again with the numbers it printed (not
+  `all`, which would also wait for pull requests opened since).
+- exit 3: a pull request cannot be read (wrong number, no `gh` login). Stop and report it.
+
+## 2b. With `after`: bring the branch up to date with master
+
+`git fetch origin`, then `git merge --no-edit origin/master` in the worktree (a merge, never a
+rebase: the branch may already be pushed). A fast-forward is fine when the branch has nothing of its
+own yet. On a conflict, resolve it when both sides make the resolution clear, `git add` the files by
+name and `git commit --no-edit`; otherwise `git merge --abort`, report the files and stop.
+
 ## 3. Check
 
 Run the repository's checks before anything leaves the machine: `task check` if the Taskfile has
 it, else the commands in `CLAUDE.md`, else the language skill's "Check a change". **A change that no
-build or test reads** (prose, docs, a skill) may leave the build to CI; say so in the report. Stop
+build or test reads** (prose, docs, a skill) may leave the build to CI; say so in the report, except
+with `after`, whose point is checking the combination: then run the checks whatever changed. Stop
 on a failure: never merge a red branch.
 
 ## 4a. Stage `early`: merge locally and push
@@ -89,9 +119,10 @@ check), `git fetch --prune`. Leave every other worktree alone.
 ## 6. Report
 
 One short message: the merge commit (and the pull request link), what was pushed, what was removed,
-and every check that did not run or did not pass. Send a push notification when the wait was long.
+and every check that did not run or did not pass. With `after`, also the awaited pull requests' merge
+commits and whether master merged into the branch cleanly. Send a push notification when the wait was long.
 
 ## When the run stops early
 
 Say which step stopped, what the command printed, and what state it left: an open pull request
-stays open, an unmerged worktree stays where it is.
+stays open, an unmerged worktree stays where it is (with `after`, its work committed on the branch).
