@@ -276,6 +276,32 @@ expect "wait-pr: without protection to read, a lone failed optional check is sti
 expect "wait-pr: conflict" "$(wait_pr "DIRTY|[$P]|[]")" "1 1"
 expect "wait-pr: already merged" "$(PR_STATE=MERGED wait_pr "UNKNOWN|[$OK]|[]")" "3 1"
 
+# --- wait-merged.sh, against a fake gh that replays one state per poll (FAIL: gh fails)
+mkdir -p "$tmp/wm/bin" && cd "$tmp/wm" || exit 1
+cat > bin/gh <<'EOF'
+#!/usr/bin/env bash
+counter="$SCENARIO.n"
+i=$(cat "$counter" 2>/dev/null || echo 0)
+case "$*" in *mergeCommit*) echo abc123; exit 0 ;; esac
+i=$((i + 1)); echo "$i" > "$counter"
+line=$(sed -n "${i}p" "$SCENARIO"); [ -n "$line" ] || line=$(tail -1 "$SCENARIO")
+if [ "$line" = FAIL ]; then echo "no pull request" >&2; exit 1; fi
+echo "$line"
+EOF
+chmod +x bin/gh
+wait_merged() { # $1 states, one per poll; $2 minutes; prints the exit code and the polls
+  printf '%s\n' "$1" > scenario; rm -f scenario.n
+  PATH="$tmp/wm/bin:$PATH" SCENARIO="$tmp/wm/scenario" WAIT_MERGED_INTERVAL=0 \
+    bash "$root/plugins/personal-rules/scripts/wait-merged.sh" 7 "${2:-1}" > out 2>&1
+  echo "$? $(cat scenario.n)"
+}
+expect "wait-merged: waits until merged" "$(wait_merged $'OPEN\nOPEN\nMERGED')" "0 3"
+expect "wait-merged: names the merge commit" "$(grep -c 'merge_commit=abc123' out)" 1
+expect "wait-merged: closed without merging" "$(wait_merged $'OPEN\nCLOSED')" "1 2"
+expect "wait-merged: still open at the time limit" "$(wait_merged OPEN 0)" "2 1"
+expect "wait-merged: cannot read the pull request" "$(wait_merged FAIL)" "3 1"
+expect "wait-merged: a later failed poll is retried" "$(wait_merged $'OPEN\nFAIL\nMERGED')" "0 3"
+
 # --- the always-on rules fit the SessionStart context limit, and plugin manifests stay in sync
 cd "$root" || exit 1
 size=$(wc -c < plugins/personal-rules/rules/AGENTS.md)
