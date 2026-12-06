@@ -276,31 +276,55 @@ expect "wait-pr: without protection to read, a lone failed optional check is sti
 expect "wait-pr: conflict" "$(wait_pr "DIRTY|[$P]|[]")" "1 1"
 expect "wait-pr: already merged" "$(PR_STATE=MERGED wait_pr "UNKNOWN|[$OK]|[]")" "3 1"
 
-# --- wait-merged.sh, against a fake gh that replays one state per poll (FAIL: gh fails)
+# --- wait-merged.sh, against a fake gh that replays one state per poll for each pull request
+# (scenario.<n>, one state per line, the last repeats; FAIL: gh fails) and a fake git.
 mkdir -p "$tmp/wm/bin" && cd "$tmp/wm" || exit 1
-cat > bin/gh <<'EOF'
+cat > bin/gh <<'GH'
 #!/usr/bin/env bash
-counter="$SCENARIO.n"
-i=$(cat "$counter" 2>/dev/null || echo 0)
-case "$*" in *mergeCommit*) echo abc123; exit 0 ;; esac
-i=$((i + 1)); echo "$i" > "$counter"
-line=$(sed -n "${i}p" "$SCENARIO"); [ -n "$line" ] || line=$(tail -1 "$SCENARIO")
+case "$*" in
+  "pr list"*) cat "$OPEN_PRS"; exit 0 ;;
+  *mergeCommit*) echo "abc$3"; exit 0 ;;
+esac
+s="$SCENARIO.$3" counter="$SCENARIO.$3.n"
+i=$(( $(cat "$counter" 2>/dev/null || echo 0) + 1 )); echo "$i" > "$counter"
+line=$(sed -n "${i}p" "$s"); [ -n "$line" ] || line=$(tail -1 "$s")
 if [ "$line" = FAIL ]; then echo "no pull request" >&2; exit 1; fi
 echo "$line"
-EOF
-chmod +x bin/gh
-wait_merged() { # $1 states, one per poll; $2 minutes; prints the exit code and the polls
-  printf '%s\n' "$1" > scenario; rm -f scenario.n
+GH
+cat > bin/git <<'FAKE'
+#!/usr/bin/env bash
+echo "${BRANCH:-}"
+FAKE
+chmod +x bin/gh bin/git
+wait_merged() { # $1 what to wait for; $2 minutes; then "<n>=<states>"...; prints the exit code
+  local what=$1 minutes=$2 arg; shift 2
+  rm -f scenario.*
+  for arg in "$@"; do printf '%s\n' "${arg#*=}" > "scenario.${arg%%=*}"; done
   PATH="$tmp/wm/bin:$PATH" SCENARIO="$tmp/wm/scenario" WAIT_MERGED_INTERVAL=0 \
-    bash "$root/plugins/personal-rules/scripts/wait-merged.sh" 7 "${2:-1}" > out 2>&1
-  echo "$? $(cat scenario.n)"
+    bash "$root/plugins/personal-rules/scripts/wait-merged.sh" "$what" "$minutes" > out 2>&1
+  echo "$?"
 }
-expect "wait-merged: waits until merged" "$(wait_merged $'OPEN\nOPEN\nMERGED')" "0 3"
-expect "wait-merged: names the merge commit" "$(grep -c 'merge_commit=abc123' out)" 1
-expect "wait-merged: closed without merging" "$(wait_merged $'OPEN\nCLOSED')" "1 2"
-expect "wait-merged: still open at the time limit" "$(wait_merged OPEN 0)" "2 1"
-expect "wait-merged: cannot read the pull request" "$(wait_merged FAIL)" "3 1"
-expect "wait-merged: a later failed poll is retried" "$(wait_merged $'OPEN\nFAIL\nMERGED')" "0 3"
+polls() { cat "scenario.$1.n"; }
+expect "wait-merged: waits until merged" "$(wait_merged 7 1 $'7=OPEN\nOPEN\nMERGED') $(polls 7)" "0 3"
+expect "wait-merged: names the merge commit" "$(grep -c '7=abc7' out)" 1
+expect "wait-merged: closed without merging" "$(wait_merged 7 1 $'7=OPEN\nCLOSED')" 1
+expect "wait-merged: still open at the time limit" "$(wait_merged 7 0 7=OPEN) $(polls 7)" "2 1"
+expect "wait-merged: cannot read the pull request" "$(wait_merged 7 1 7=FAIL)" 3
+expect "wait-merged: a later failed poll is retried" "$(wait_merged 7 1 $'7=OPEN\nFAIL\nMERGED')" 0
+expect "wait-merged: several, until the last merges" \
+  "$(wait_merged 7,9 1 7=MERGED $'9=OPEN\nOPEN\nMERGED') $(polls 7) $(polls 9)" "0 1 3"
+expect "wait-merged: several, one closed" "$(wait_merged 7,9 1 7=OPEN 9=CLOSED)" 1
+expect "wait-merged: the time limit names the ones still open" \
+  "$(wait_merged 7,9 0 7=MERGED 9=OPEN) $(grep -c 'still open after 0 minutes: 9$' out)" "2 1"
+cat > prs.json <<'JSON'
+[{"number":9,"headRefName":"b","isDraft":false},{"number":7,"headRefName":"mine","isDraft":false},
+{"number":8,"headRefName":"d","isDraft":true},{"number":5,"headRefName":"a","isDraft":false}]
+JSON
+echo '[]' > none.json
+export OPEN_PRS="$tmp/wm/prs.json"
+expect "wait-merged: all skips drafts and this branch" \
+  "$(BRANCH=mine wait_merged all 1 5=MERGED $'9=OPEN\nMERGED') $(grep -c '^waiting for: 5,9$' out) $(grep -c '^skipped drafts: 8$' out)" "0 1 1"
+expect "wait-merged: all with none open" "$(OPEN_PRS="$tmp/wm/none.json" wait_merged all 1)" 0
 
 # --- the always-on rules fit the SessionStart context limit, and plugin manifests stay in sync
 cd "$root" || exit 1
