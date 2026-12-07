@@ -18,7 +18,8 @@ disable-model-invocation: true
 3. Early-stage repositories normally have no CI: if `stage` is `early`, say that `/personal-rules:establish` adds CI together with the protection, and continue only if the user still wants CI now.
 4. Survey the tree and the build for path rules (reference, "Path rules"): propose the `ignore`,
    `components`, `groups`, `platforms` and `full-paths` entries, the full matrix, and the jobs to gate on groups, in one list
-   for the user to confirm or trim.
+   for the user to confirm or trim. Platform code left in shared files cannot get a `platforms`
+   line: offer to move it first (`/personal-rules:split-platforms`).
 5. In a worktree, apply the fix for each item that is not `ok` and the confirmed path rules,
    keeping the project's own additions; in a `custom` workflow, as edits the user agreed to. Add
    `ci` to `features` in the record and set its `version` to the plugin's. With `release`, add the
