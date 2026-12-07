@@ -13,6 +13,8 @@ on:
   # labeled/unlabeled: adding the no-changelog label re-runs the changelog check.
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
+  # The merge queue's runs, when the repository turns the queue on; they build like a pull request.
+  merge_group:
   workflow_dispatch:
 
 permissions:

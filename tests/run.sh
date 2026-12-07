@@ -104,6 +104,10 @@ mkdir -p .github/workflows && echo x > .github/workflows/ci.yml && git add -A &&
 expect "workflow: full matrix" "$(OUT=full classify)" true
 echo more >> src/main.rs && git add -A && git commit -qm push
 expect "push to master: full matrix" "$(EVENT=push BEFORE=$base GITHUB_REF=refs/heads/master OUT=full classify)" true
+echo doc >> README.md && git add -A && git commit -qm mqdoc
+expect "merge queue: docs only, no build" "$(EVENT=merge_group GITHUB_REF=refs/heads/gh-readonly-queue/master/pr-1-abc OUT='kind\|full' classify)" 'docs false'
+echo more >> src/main.rs && git add -A && git commit -qm mqcode
+expect "merge queue: code, quick matrix" "$(EVENT=merge_group GITHUB_REF=refs/heads/gh-readonly-queue/master/pr-1-abc OUT='kind\|full' classify)" 'code false'
 echo doc >> README.md && git add -A && git commit -qm pushdoc
 expect "docs push to master: no build" "$(EVENT=push BEFORE=$base GITHUB_REF=refs/heads/master OUT='kind\|full' classify)" 'docs false'
 

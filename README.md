@@ -117,6 +117,11 @@ Each repository is in one of two stages, recorded in `.github/personal-rules.yml
 
 `/personal-rules:establish` moves a repository from one to the other, only when you ask.
 
+An established repository can also turn on GitHub's merge queue (`/personal-rules:merge-queue on`),
+for times when many pull requests wait to merge at once. The queue builds one group of pull
+requests at a time, so branches need not be kept up to date by hand. `/personal-rules:merge-queue
+off` goes back to merging each pull request directly.
+
 ## Commands
 
 | Command | What it does |
@@ -125,6 +130,7 @@ Each repository is in one of two stages, recorded in `.github/personal-rules.yml
 | `/personal-rules:check` | Audits the repository (base files, main language and components, opted-in features, stage) and lists each item as ok, differs or missing; fixes only what you pick. Also finds unlisted components, upgrades pinned workflow refs, and lists the features not opted in |
 | `/personal-rules:check standard` | The same, and also adds the **standard features** the repository lacks: `release` and `changelog` (CI comes with `establish`, or whenever you ask for `add-ci`) |
 | `/personal-rules:establish` | Adds CI, then (after you confirm the JSON) creates the `master` ruleset: pull requests only, `CI result` required |
+| `/personal-rules:merge-queue on\|off` | Turns GitHub's merge queue on or off for an established repository (after you confirm the ruleset change), and records it as `merge-queue` |
 | `/personal-rules:mmp` | Merges the current worktree's work into master and pushes, by the repository's stage: a local `--no-ff` merge for `early`, a pull request merged on a green `CI result` for `established`. Commits, adds a missing changelog fragment, runs the checks, then removes the worktree and branch. `/personal-rules:mmp after PR 38` (or `after #38`, `after 38`, `after 38, 41`) first waits for those pull requests to merge, and `after all` for every open one except drafts and its own; then it merges master into the branch and always runs the checks on the result. Also runs when you say "mmp" |
 | `/personal-rules:release [patch\|minor\|major\|X.Y.Z]` | Raises the version, merges `changelog.d/`, lands the version change, pushes the `vX.Y.Z` tag, watches the release |
 | `/personal-rules:add-ci` | The language's CI caller: `PR #<n>: <title>` run names, docs-only and version-only changes skip the build, one `CI result` check |
