@@ -1,6 +1,6 @@
 name: changes
 
-# Classifies a push or pull request, so callers run only the jobs a change needs:
+# Classifies a push, pull request or merge queue run, so callers run only the jobs a change needs:
 #   kind=docs        nothing that builds changed: documentation, and the paths in `ignore` and in
 #                    the built-in ignore list (editor settings, issue templates, .claude/, …)
 #   kind=version     only the project's version and the changelog changed (a release's version change)
@@ -98,7 +98,7 @@ jobs:
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           BEFORE: ${{ github.event.before }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           VERSION_FILES: ${{ inputs.version-files }}
@@ -160,10 +160,10 @@ jobs:
           }
           semver='[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?'
 
-          # Compare with the pull request's base or the previous tip of the pushed branch. A first
+          # Compare with the pull request's (or merge queue group's) base or the previous tip of the pushed branch. A first
           # push, a force-push, a schedule or a manual run builds everything.
           base=""
-          if [ "$EVENT" = pull_request ] || [ "$EVENT" = pull_request_target ]; then
+          if [ "$EVENT" = pull_request ] || [ "$EVENT" = pull_request_target ] || [ "$EVENT" = merge_group ]; then
             base="$PR_BASE"
           elif [ "$EVENT" = push ] && [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] \
               && git cat-file -e "$BEFORE^{commit}" 2>/dev/null && git merge-base --is-ancestor "$BEFORE" HEAD; then
