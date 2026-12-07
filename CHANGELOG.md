@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.11.0] - 2026-12-07
+
+### Added
+
+- `/personal-rules:split-platforms` moves code that only one platform compiles out of shared files
+  (Rust `#[cfg]`, Go `runtime.GOOS`, C++ `#ifdef _WIN32`, CMake `if(WIN32)`) into files of its
+  own, without changing behaviour, then refreshes the `platforms` path rules and says which
+  platforms it could not compile locally.
+
+### Changed
+
+- `/personal-rules:check` reports platform code left in shared files
+  (`⚠️ ci  differs: platform code in shared files`), and converting a CI to tiers, or `add-ci`,
+  offers the split.
+- The Rust, Go, C++ and Android skills say where code only one platform compiles goes.
+
 ## [0.10.0] - 2026-12-07
 
 ### Added
