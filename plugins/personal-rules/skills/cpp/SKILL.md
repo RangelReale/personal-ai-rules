@@ -22,8 +22,9 @@ description: Build and code rules for C++ desktop apps with Qt 6 and CMake (Wind
 
 - Split the code into libraries (`<app>_core` without widgets, `<app>_ui`) so tests link them;
   `main.cpp` and `src/platform/` belong only to the executable.
-- Platform code goes in `src/platform/`, one `<Thing>_<platform>.cpp` per platform. When a change
-  touches a platform you did not build locally, say so.
+- Platform code goes in `src/platform/`, one `<Thing>_<platform>.cpp` per platform behind one
+  header, never `#ifdef _WIN32` blocks in shared files, so CI's `platforms` rules see it. CMake adds
+  each in one `if(WIN32)` line. When a change touches a platform you did not build locally, say so.
 - Draw the app icon in code and generate `.ico`/`.icns` from it with a CMake target; commit the
   generated files and regenerate them after changing the drawing.
 

@@ -35,7 +35,10 @@ Fix clippy warnings; do not `#[allow]` them without a comment saying why.
 ## Code
 
 - Errors: `thiserror` in libraries, `anyhow` (with context) in binaries.
-- Keep platform code behind `#[cfg(...)]` modules, so the rest builds everywhere.
+- Platform code goes in files of its own, so CI's `platforms` rules see it: one
+  `#[cfg(windows)] #[path = "platform/windows.rs"] mod platform;` line per platform plus a
+  `#[cfg(not(any(...)))]` fallback, each with the same API (no-ops or stubs where a platform needs
+  nothing), so call sites carry no `cfg`. A `#[path]` in `src/foo.rs` resolves from `src/`.
 
 ## Android and iOS apps on the workspace
 

@@ -57,8 +57,9 @@ rules of `changes` in `.github/workflows/ci.yml` in the same change (`ignore`, `
 
 CI is **tiered**: pull requests build on Linux, plus a platform whose own files changed. Every platform
 runs on master, in the merge queue, before a release is published, and on toolchain, lockfile or
-workflow changes. Keep platform code in files of its own, so `platforms` can tell. For a risky change
-inside shared files, add the label `ci:full`. Never add a job that runs another platform on every
+workflow changes. Keep platform code in files of its own, so `platforms` can tell;
+`/personal-rules:split-platforms` moves what sits in shared files. For a risky change inside shared
+files, add the label `ci:full`. Never add a job that runs another platform on every
 pull request; `ci-mode: full` in the record (`/personal-rules:ci-mode full`) does that when the user
 wants it.
 
