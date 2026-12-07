@@ -99,7 +99,7 @@ on a failure: never merge a red branch.
      report any check that is not required and failed (the output lists them under `failed:`).
    - exit 1: a required check failed (read `gh run view <run> --log-failed` and report it; a fix in
      this branch is a new commit, push and wait), the branch is `DIRTY`/`BEHIND` (stop: the user
-     decides how to bring it up to date), or something other than checks blocks the merge, such as
+     decides how to bring it up to date; with the merge queue, `BEHIND` does not occur), or something other than checks blocks the merge, such as
      a required review (stop and say so).
    - exit 2: still running after the time limit; run it again.
    - exit 3: the pull request was merged or closed meanwhile; check which, and clean up only if
@@ -107,6 +107,18 @@ on a failure: never merge a red branch.
 4. `gh pr merge <n> --merge` (a merge commit; never squash or rebase; no `--delete-branch`, which
    fails from a worktree). Confirm with `gh pr view <n> --json state,headRefOid,mergeCommit` that
    the state is `MERGED`.
+   **With `merge-queue: true` in the record**, that command adds the pull request to the merge queue
+   instead. Wait in the background with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wait-queue.sh" <n>`
+   (resolved like `wait-pr.sh`):
+   - exit 0: merged; the output names the merge commit. Go on.
+   - exit 1: closed without merging. Stop and report it.
+   - exit 2: still queued at the time limit; run it again.
+   - exit 3: the pull request cannot be read. Stop and report it.
+   - exit 4: it left the queue: its group's run failed (the output lists the latest
+     `merge_group` runs; read the failed one with `gh run view <run> --log-failed`) or someone
+     removed it. Report it and stop: a failure caused by this branch is fixed with a new commit and
+     a new run of step 3; one caused by another pull request in the group only needs
+     `gh pr merge <n> --merge` again.
 
 ## 5. Clean up
 

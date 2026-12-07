@@ -21,6 +21,7 @@ features: [release, changelog]   # any of: ci, release, changelog, dependabot, l
 release-environment: release     # environment with the signing secrets; '' = repository secrets
 custom: []            # features whose workflow the repository writes itself: ci, release
 ci-check: CI result   # the check branch protection requires (default `CI result`)
+merge-queue: false    # established only: pull requests merge through GitHub's merge queue
 components:           # other parts, each in its own folder, built on the main code
   - name: android
     language: android # android | ios | other
@@ -202,7 +203,7 @@ A feature in `custom` keeps its own workflow file. `check` audits only what the 
 commands rely on; each fix is an edit to the project's file, shown and agreed first, never a
 replacement. `differs` lines name the missing piece.
 
-- `ci`: runs on pushes to the default branch and on pull requests; one job, named as `ci-check`,
+- `ci`: runs on pushes to the default branch, on pull requests and on `merge_group`; one job, named as `ci-check`,
   with `if: always()`, needs every other job and fails when any of them failed or was cancelled
   (skipped passes); the protection requires that name. Pull request runs are titled with the
   `run-name` expression (`⚠️` only). Path rules as in "Path rules" (by any means: `changes.yml`,
@@ -270,8 +271,19 @@ Leave it out of the "Not opted in" line.
   counts as `ok`. The required check is the record's `ci-check` (default `CI result`); fill it
   into the ruleset's `required_status_checks` in place of `CI result`.
 - Repository settings allow merge commits (`gh api repos/{owner}/{repo} --jq .allow_merge_commit`).
-- Apply or change a ruleset only through `/personal-rules:establish`, after showing the JSON and
-  getting a yes.
+- Apply or change a ruleset only through `/personal-rules:establish` or
+  `/personal-rules:merge-queue`, after showing the JSON and getting a yes.
+
+**Merge queue.** Optional, for busy times such as a new repository with several sessions opening
+pull requests at once; turn it off again when they settle. `/personal-rules:merge-queue on|off`
+switches it and sets `merge-queue` in the record (default `false`).
+- `merge-queue: true`: the ruleset also holds the rule of `templates/github/ruleset-merge-queue.json`
+  (one group built at a time, up to five pull requests per group, merged when the group's newest
+  commit passes, merge commits), and `strict_required_status_checks_policy` is `false`. The CI
+  workflow runs on `merge_group` (the templates do; a `custom` CI needs the trigger).
+- `merge-queue: false`, or no key: no `merge_queue` rule, and `strict_required_status_checks_policy`
+  is `true`.
+- A ruleset that disagrees with the record is `differs`; fix it with `/personal-rules:merge-queue`.
 
 ## Report format
 
