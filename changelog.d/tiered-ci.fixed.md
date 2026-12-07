@@ -1,1 +1,0 @@
-- CI runs on master no longer cancel each other while they wait, so each push gets its full run.
