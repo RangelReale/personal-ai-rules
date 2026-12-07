@@ -89,6 +89,11 @@ on a failure: never merge a red branch.
    or open one: `gh pr create --base master --title "<the commit's subject>" --body-file <file>`.
    The body says what changes and why, which checks ran locally and which did not, then the pull
    request attribution. Several commits take a title of their own for the whole branch.
+   CI on a pull request is quick (Linux, plus a platform whose own files changed). Add the label
+   `ci:full` (`gh pr edit <n> --add-label ci:full`), which tests every platform, when the change can
+   break another one unseen: platform conditions inside shared files (`#[cfg(windows)]`, `#ifdef`,
+   `runtime.GOOS`), an FFI surface, a path or process API. Not with `merge-queue: true`, whose runs
+   test them all.
 3. Wait, in the background, after the last push:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wait-pr.sh" <n>` (without `${CLAUDE_PLUGIN_ROOT}`, resolve
    `../../scripts/wait-pr.sh` from this `SKILL.md`'s absolute path, not the repository root).
@@ -132,7 +137,9 @@ check), `git fetch --prune`. Leave every other worktree alone.
 
 One short message: the merge commit (and the pull request link), what was pushed, what was removed,
 and every check that did not run or did not pass. With `after`, also the awaited pull requests' merge
-commits and whether master merged into the branch cleanly. Send a push notification when the wait was long.
+commits and whether master merged into the branch cleanly. In an established repository, if the last
+finished CI run on master failed (`gh run list --workflow ci.yml --branch master --status completed
+--limit 1 --json conclusion,url`), say so first: the other platforms are tested there. Send a push notification when the wait was long.
 
 ## When the run stops early
 

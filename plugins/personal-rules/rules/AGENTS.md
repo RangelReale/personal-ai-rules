@@ -53,8 +53,14 @@ asking. Never force-push, never push to a protected `master`, never rewrite push
 
 CI time is expensive. When a change adds a folder, a sub-project or a CI job, update the path
 rules of `changes` in `.github/workflows/ci.yml` in the same change (`ignore`, `components`,
-`groups`), so documentation, tooling and unrelated parts do not start builds. Pull requests build on
-Linux; the full platform matrix runs on master and on toolchain, lockfile or workflow changes.
+`groups`, `platforms`), so documentation, tooling and unrelated parts do not start builds.
+
+CI is **tiered**: pull requests build on Linux, plus a platform whose own files changed. Every platform
+runs on master, in the merge queue, before a release is published, and on toolchain, lockfile or
+workflow changes. Keep platform code in files of its own, so `platforms` can tell. For a risky change
+inside shared files, add the label `ci:full`. Never add a job that runs another platform on every
+pull request; `ci-mode: full` in the record (`/personal-rules:ci-mode full`) does that when the user
+wants it.
 
 ## Releases
 

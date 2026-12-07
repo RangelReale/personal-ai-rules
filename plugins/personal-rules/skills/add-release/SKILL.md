@@ -15,7 +15,8 @@ disable-model-invocation: true
    adding `release` to `custom` and audit its contract (reference, "Custom workflows"); never
    replace it with the template unless the user asks and the template does everything it does.
 3. For `android`, list the `ANDROID_*` secrets that `gh secret list` does not show; never set secrets yourself.
-4. In a worktree, apply the fix for each item that is not `ok`, keeping the project's own
+4. In a worktree, apply the fix for each item that is not `ok` (with `ci` in `features`, that
+   includes the release gate: reference, "Tiered CI"), keeping the project's own
    additions; in a `custom` workflow, as edits the user agreed to. Add `release` to `features` in
    the record and set its `version` to the plugin's.
 5. Commit (`ci: add release` for workflows, `chore: add release` otherwise) and merge by the

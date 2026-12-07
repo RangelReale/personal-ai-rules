@@ -21,7 +21,9 @@ The argument is `on` or `off`; without one, say which state the record holds and
    trigger; a `custom` CI gets the line added to its `on:` block), set `merge-queue: true` in the
    record, commit (`ci: turn on the merge queue`) and merge it with `/personal-rules:mmp`, the
    usual way, while the ruleset has no queue yet. Without the trigger, the queue waits for a
-   `CI result` that never comes.
+   `CI result` that never comes. The queue's runs test every platform (reference, "Tiered CI"): that
+   needs `changes.yml` pinned at v0.10.0 or newer, so raise an older ref here, and a `custom` CI
+   must run its full tier on `merge_group`.
    **`off`**: do step 4 first, so nothing waits in a queue that is about to go; then, in a worktree,
    set `merge-queue: false`, commit (`ci: turn off the merge queue`) and merge with
    `/personal-rules:mmp`. Leave the `merge_group` trigger: it costs nothing without a queue.
@@ -41,4 +43,5 @@ The argument is `on` or `off`; without one, say which state the record holds and
    (`gh api graphql -F owner='{owner}' -F repo='{repo}' -f query='query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){mergeQueue(branch:"master"){entries(first:50){nodes{pullRequest{number}}}}}}'`)
    and tell the user which pull requests leave it.
 5. Report the new state, and how merging changes: with the queue, `/personal-rules:mmp` adds the
-   pull request to the queue once its checks pass and waits for GitHub to merge it.
+   pull request to the queue once its quick checks pass, the queue tests every platform, and
+   GitHub merges it; a break on another platform no longer reaches `master`.

@@ -13,8 +13,9 @@ The reference is [reference/features.md](../../reference/features.md)
    and report; stop unless something is missing.
 2. Check that `gh` is signed in with admin rights on the repository
    (`gh api repos/{owner}/{repo} --jq .permissions.admin`); without them, stop and say so.
-3. In a worktree: add the `ci` feature if missing (and the changelog block if `changelog` is a
-   feature), set `stage: established`, commit (`ci: establish the repository`). Merge it the early
+3. In a worktree: add the `ci` feature if missing, tiered (reference, "Tiered CI"; with `release`,
+   its release gate too), the `ci:full` label, and the changelog block if `changelog` is a
+   feature; set `stage: established`, commit (`ci: establish the repository`). Merge it the early
    way (local `--no-ff` merge, push), since the protection does not exist yet.
 4. Wait for the first `CI` run on `master` to pass (`gh run watch`); the ruleset requires the
    required check (`ci-check` in the record, default `CI result`), so it must exist and be green

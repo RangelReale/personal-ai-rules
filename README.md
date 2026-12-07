@@ -119,17 +119,18 @@ Each repository is in one of two stages, recorded in `.github/personal-rules.yml
 
 An established repository can also turn on GitHub's merge queue (`/personal-rules:merge-queue on`),
 for times when many pull requests wait to merge at once. The queue builds one group of pull
-requests at a time, so branches need not be kept up to date by hand. `/personal-rules:merge-queue
-off` goes back to merging each pull request directly.
+requests at a time, so branches need not be kept up to date by hand, and tests every platform before
+it merges. `/personal-rules:merge-queue off` goes back to merging each pull request directly.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `/personal-rules:new-project [name]` | Asks the main language (android, rust, go, cpp, none), the components (Android, iOS) and the features (release and changelog preselected), writes the base files and the record, stage `early` |
-| `/personal-rules:check` | Audits the repository (base files, main language and components, opted-in features, stage) and lists each item as ok, differs or missing; fixes only what you pick. Also finds unlisted components, upgrades pinned workflow refs, and lists the features not opted in |
+| `/personal-rules:check` | Audits the repository (base files, main language and components, opted-in features, stage) and lists each item as ok, differs or missing; fixes only what you pick. Proposes converting a CI that tests every platform on every pull request to tiered CI. Also finds unlisted components, upgrades pinned workflow refs, and lists the features not opted in |
 | `/personal-rules:check standard` | The same, and also adds the **standard features** the repository lacks: `release` and `changelog` (CI comes with `establish`, or whenever you ask for `add-ci`) |
 | `/personal-rules:establish` | Adds CI, then (after you confirm the JSON) creates the `master` ruleset: pull requests only, `CI result` required |
+| `/personal-rules:ci-mode full\|tiered` | `full` tests every platform and component on every run; `tiered` goes back to the default. Recorded as `ci-mode` |
 | `/personal-rules:merge-queue on\|off` | Turns GitHub's merge queue on or off for an established repository (after you confirm the ruleset change), and records it as `merge-queue` |
 | `/personal-rules:mmp` | Merges the current worktree's work into master and pushes, by the repository's stage: a local `--no-ff` merge for `early`, a pull request merged on a green `CI result` for `established`. Commits, adds a missing changelog fragment, runs the checks, then removes the worktree and branch. `/personal-rules:mmp after PR 38` (or `after #38`, `after 38`, `after 38, 41`) first waits for those pull requests to merge, and `after all` for every open one except drafts and its own; then it merges master into the branch and always runs the checks on the result. Also runs when you say "mmp" |
 | `/personal-rules:release [patch\|minor\|major\|X.Y.Z]` | Raises the version, merges `changelog.d/`, lands the version change, pushes the `vX.Y.Z` tag, watches the release |
@@ -150,7 +151,7 @@ Project callers live in [`templates/workflows`](plugins/personal-rules/templates
 
 | Workflow | Purpose |
 |---|---|
-| `changes.yml` | Classifies a change as `docs`, `version` or `code`, and says whether the main code and which components changed; builds run only for what changed |
+| `changes.yml` | Classifies a change as `docs`, `version` or `code`, and says whether the main code and which components and platforms changed; builds run only for what changed |
 | `go-ci.yml`, `rust-ci.yml`, `android-ci.yml`, `cpp-ci.yml` | Language checks; `android-ci` also builds an Android component with its Rust or Go native library |
 | `changelog-check.yml` | Fragment names, and a fragment for every code change |
 | `release-check.yml` | Tag format, manifest version equals the tag, tag on the default branch |
@@ -167,11 +168,14 @@ CI speed is the point of `changes.yml`; every caller gates its jobs on it:
   bump and changelog).
 - **Per part:** a component's job runs when its folder or the main code changed; the main build
   runs only when the main code changed.
+- **Per platform:** `platforms` lists the code that only one platform compiles (`*_windows.go`,
+  `src/platform/*_macos.cpp`); a pull request that changes it also runs that platform, and no other.
 - **Per signal:** `groups` gate jobs that only some files need, such as `cargo deny` on
   `Cargo.lock`/`deny.toml`.
-- **Smaller matrix on pull requests:** pull requests build on Linux; the whole platform matrix runs
-  on pushes to master and on changes that can break one platform (workflows, toolchain pins,
-  lockfiles, `CMakePresets.json`).
+- **Tiered:** pull requests build on Linux (with the Android app, if there is one); every platform
+  runs on pushes to master, in the merge queue, on the tag before a release is published, and on
+  changes that can break one platform (workflows, toolchain pins, lockfiles, `CMakePresets.json`).
+  To test everything: the label `ci:full` for one pull request, `/personal-rules:ci-mode full` for all.
 - **Caches** are written only from master (Rust, C++ ccache), so pull requests don't evict them.
 
 `/personal-rules:add-ci` and `/personal-rules:check` survey the tree and propose the path rules
