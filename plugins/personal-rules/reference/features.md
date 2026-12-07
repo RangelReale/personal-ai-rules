@@ -275,7 +275,7 @@ platform compiles. `/personal-rules:split-platforms` moves it, without changing 
   platform's sources.
 - What stays: the selector itself (one `#[cfg] #[path] mod` line per platform, a CMake `if` that
   adds one file); expressions that compile everywhere and pick a value (`cfg!()`, a
-  `runtime.GOOS` that picks a name); test gates (`#[cfg(test)]`); small examples; manifests
+  `runtime.GOOS` that picks a name); test gates (`#[cfg(test)]`); lint-only `#[cfg_attr(..., allow(...))]`; small examples; manifests
   (`[target.'cfg(...)'.dependencies]`); conditions that are not platforms (`feature = ...`,
   `debug_assertions`).
 - Layout: one file per platform with the same API (Rust `#[cfg(windows)] #[path =

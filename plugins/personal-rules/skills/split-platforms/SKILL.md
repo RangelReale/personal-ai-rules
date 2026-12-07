@@ -18,7 +18,8 @@ language skill of each part you change; it holds that language's pattern.
    continue after the user confirms the guess.
 2. Survey the main language at the root and each component's `path` (or only the argument's
    paths) for platform code inside shared files, as the reference defines it. Starting points
-   (then read each hit; a file selected whole by its parent or its name is already split):
+   (then read each hit; a file selected whole by its parent or its name, or a crate or folder that
+   only one platform builds, such as a component's, is already split):
    - Rust: `git grep -nE '#\[cfg(_attr)?\(.*\b(windows|unix|target_os|target_family|target_vendor|target_env)\b' -- '*.rs'`
    - Go: `git grep -nE 'runtime\.(GOOS|GOARCH)' -- '*.go'`
    - C, C++, Objective-C: `git grep -nE '^\s*#\s*(if|ifdef|ifndef|elif).*(_WIN32|_WIN64|__APPLE__|__linux__|__ANDROID__|__unix__|TARGET_OS_|Q_OS_)' -- '*.c' '*.cc' '*.cpp' '*.h' '*.hpp' '*.m' '*.mm'`
@@ -60,7 +61,9 @@ language skill of each part you change; it holds that language's pattern.
    - Go: `GOOS=<os> GOARCH=<arch> CGO_ENABLED=0 go vet ./...` for each platform the release
      builds (Go cross-compiles without cgo).
    - C++: the host's preset only.
-   A failure is a move that changed something: fix it before going on.
+   A failure is a move that changed something: fix it before going on. A target whose build
+   scripts need that platform's SDK or linker cannot be checked from here: count it as not
+   compiled, not as a broken move.
 8. Merge by the repository's stage (`/personal-rules:mmp`). A pull request that changes `ci.yml`
    runs every platform, so its CI compiles what you could not; otherwise add the label `ci:full`.
 9. Report: what moved where, the `platforms` lines, the commands that passed, and plainly which
