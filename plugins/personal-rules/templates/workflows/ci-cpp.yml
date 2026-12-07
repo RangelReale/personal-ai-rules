@@ -10,23 +10,30 @@ run-name: >-
 on:
   push:
     branches: [master]
-  # labeled/unlabeled: adding the no-changelog label re-runs the changelog check.
+  # labeled/unlabeled: the label ci:full runs every platform, and no-changelog re-runs the changelog
+  # check.
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
-  # The merge queue's runs, when the repository turns the queue on; they build like a pull request.
+  # The merge queue's runs, when the repository turns the queue on; they run every platform.
   merge_group:
+  # The release runs this workflow on the tag, with every platform, before it publishes.
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A new push to a pull request cancels its older run; runs on master all finish.
+# A new push to a pull request cancels its older run; every other run has a group of its own, because
+# a group keeps one waiting run and cancels the rest, and the full runs on master must all finish.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # docs, version or code, and which parts changed: docs-only and version-only changes skip builds.
+  # Tiered CI: a pull request builds on Linux; pushes to master, the merge queue, releases and the
+  # label ci:full run every platform. `ci-mode: full` in .github/personal-rules.yml runs every
+  # platform every time (/personal-rules:ci-mode full).
   changes:
     uses: RangelReale/personal-ai-rules/.github/workflows/changes.yml@__RULES_REF__
     with:
@@ -40,6 +47,10 @@ jobs:
       # Signals for jobs only some files need, one per line: <name>: <paths>
       # groups: |
       #   assets: assets/
+      # Code only one platform compiles: changing it also runs that platform on a pull request.
+      platforms: |
+        windows: src/platform/*_windows.*
+        macos: src/platform/*_macos.*
 
   build:
     needs: changes
@@ -47,6 +58,8 @@ jobs:
     uses: RangelReale/personal-ai-rules/.github/workflows/cpp-ci.yml@__RULES_REF__
     with:
       full: ${{ needs.changes.outputs.full }}  # all platforms only when it matters
+      platforms: ${{ needs.changes.outputs.platforms }}  # and one platform when its own code changed
+      # The full matrix is Windows and macOS; set `matrix` (see cpp-ci.yml) to add Linux to it.
       # Without a linux preset, the quick matrix is the Windows build:
       # quick-matrix: '[{"os": "windows-2025", "preset": "windows-ninja", "setup": "pwsh -File scripts/setup.ps1"}]'
 

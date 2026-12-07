@@ -1,8 +1,8 @@
 # Jobs to add to ci.yml for a component; see the header of ci-<language>.yml.
-  # Android component __NAME__ in __PATH__: runs when its folder or the main code changed.
+  # Android component __NAME__ in __PATH__: runs when its folder or the code it shares changed.
   __NAME__:
     needs: changes
-    if: needs.changes.outputs.main == 'true' || contains(fromJSON(needs.changes.outputs.components), '__NAME__')
+    if: needs.changes.outputs.shared == 'true' || contains(fromJSON(needs.changes.outputs.components), '__NAME__')
     uses: RangelReale/personal-ai-rules/.github/workflows/android-ci.yml@__RULES_REF__
     with:
       working-directory: __PATH__
