@@ -10,7 +10,8 @@ disable-model-invocation: true
 1. Read `.github/personal-rules.yml` (stage, language, features). Find the last version from the
    latest `v*` tag (`git describe --tags --abbrev=0 --match 'v[0-9]*'`), or `0.0.0`.
 2. Work out the new version from the argument; with no argument, ask (patch / minor / major /
-   exact), showing the fragments in `changelog.d/` to help choose. Refuse a version that is not
+   exact), showing the fragments in `changelog.d/` to help choose. With `ci`, if the newest finished
+   full run on `master` failed, stop and report it: the release would fail too. Refuse a version that is not
    greater than the last one.
 3. In a worktree on branch `release-<version>`, make the version change, and nothing else:
    - `rust`: `[workspace.package] version` (or `[package] version`), then refresh `Cargo.lock`
@@ -34,6 +35,8 @@ disable-model-invocation: true
 6. Update the main checkout (`git pull --ff-only`), then tag the merge commit on `master` and push
    only the tag:
    `git tag -a v<version> -m "v<version>" && git push origin v<version>`.
-7. Watch the `Release` run (`gh run watch`), then report the release URL
+7. With `ci`, the release runs the full CI on the tag before it publishes; a platform that fails there
+   stops it (fix it on `master` and release the next version; re-run only a flaky job).
+   Watch the `Release` run (`gh run watch`), then report the release URL
    (`gh release view v<version> --json url`) and send a push notification with the outcome.
 8. Clean up the worktree and the branch.

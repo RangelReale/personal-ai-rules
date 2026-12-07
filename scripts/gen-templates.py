@@ -9,6 +9,7 @@ Outputs:
                                                jobs to add for a component (an Android app, an
                                                iOS port or another platform's port inside a Rust
                                                or Go repository)
+  release-job-ci.yml                           job to add to release.yml when the repository has CI
 Placeholders: __RULES_REF__ (v<plugin version>), __RELEASE_ENVIRONMENT__ (release-environment of
 the record, possibly empty); in component jobs __NAME__, __PATH__ (its first path), __NATIVE__,
 __BUILD__ (the `build` command of an `other` component).
@@ -33,9 +34,14 @@ ENVIRONMENT = """      # GitHub environment with the signing secrets ('' = repos
 """
 
 LANGS = {
-    "go": {"version_files": "", "groups": "", "ci_with": """    with:
+    # The Go compiler reads the platform from these file names.
+    "go": {"version_files": "", "groups": "",
+           "platforms": ["windows: *_windows.go *_windows_*.go", "macos: *_darwin.go *_darwin_*.go"],
+           "ci_with": """    with:
       full: ${{ needs.changes.outputs.full }}  # all platforms only when it matters
-      # os: '["ubuntu-26.04", "windows-2025", "macos-26"]'   # the full matrix
+      platforms: ${{ needs.changes.outputs.platforms }}  # and one platform when its own code changed
+      # The full matrix: the platforms the project supports. Pull requests run on Linux.
+      os: '["ubuntu-26.04", "windows-2025", "macos-26"]'
 """, "release_build": f"""  build:
     needs: check
     uses: {REPO}/go-release.yml@{REF}
@@ -44,11 +50,14 @@ LANGS = {
       # package: ./cmd/<name>      # the main package, if not the repository root
       # A library has no binaries: delete this job and `build` from publish's needs.
 """},
-    "rust": {"version_files": "Cargo.toml", "groups": "deps: Cargo.lock deny.toml", "ci_with": """    with:
+    "rust": {"version_files": "Cargo.toml", "groups": "deps: Cargo.lock deny.toml", "platforms": [],
+             "ci_with": """    with:
       full: ${{ needs.changes.outputs.full }}  # all platforms only when it matters
+      platforms: ${{ needs.changes.outputs.platforms }}  # and one platform when its own code changed
+      # The full matrix: the platforms the project supports. Pull requests run on Linux.
+      os: '["ubuntu-26.04", "windows-2025", "macos-26"]'
       # cargo deny (needs deny.toml) when the dependencies change.
       deny: ${{ contains(fromJSON(needs.changes.outputs.groups), 'deps') }}
-      # os: '["ubuntu-26.04", "windows-2025", "macos-26"]'   # the full matrix
       # linux-packages: libasound2-dev
 """, "release_build": f"""  build:
     needs: check
@@ -57,14 +66,18 @@ LANGS = {
       version: ${{{{ needs.check.outputs.version }}}}
       # bins: <binary names>       # defaults to the repository name
 """},
-    "android": {"version_files": "", "groups": "", "ci_with": "", "release_build": f"""  build:
+    "android": {"version_files": "", "groups": "", "platforms": None, "ci_with": "", "release_build": f"""  build:
     needs: check
     uses: {REPO}/android-release.yml@{REF}
     with:
       version: ${{{{ needs.check.outputs.version }}}}
 {ENVIRONMENT}"""},
-    "cpp": {"version_files": "CMakeLists.txt", "groups": "", "ci_with": """    with:
+    "cpp": {"version_files": "CMakeLists.txt", "groups": "",
+            "platforms": ["windows: src/platform/*_windows.*", "macos: src/platform/*_macos.*"],
+            "ci_with": """    with:
       full: ${{ needs.changes.outputs.full }}  # all platforms only when it matters
+      platforms: ${{ needs.changes.outputs.platforms }}  # and one platform when its own code changed
+      # The full matrix is Windows and macOS; set `matrix` (see cpp-ci.yml) to add Linux to it.
       # Without a linux preset, the quick matrix is the Windows build:
       # quick-matrix: '[{"os": "windows-2025", "preset": "windows-ninja", "setup": "pwsh -File scripts/setup.ps1"}]'
 """, "release_build": f"""  build:
@@ -73,7 +86,7 @@ LANGS = {
     with:
       version: ${{{{ needs.check.outputs.version }}}}
 """},
-    "generic": {"version_files": "", "groups": "", "ci_with": None, "release_build": """  # Build the release files here and upload them as artifacts named release-*;
+    "generic": {"version_files": "", "groups": "", "platforms": [], "ci_with": None, "release_build": """  # Build the release files here and upload them as artifacts named release-*;
   # publish attaches them. Without files, delete this job and `build` from publish's needs.
   build:
     needs: check
@@ -91,13 +104,17 @@ LANGS = {
 HEADER = """# Managed by personal-rules ({ref}); /personal-rules:check compares it with the template.
 """
 
-COMPONENT_IF = ("needs.changes.outputs.main == 'true' || "
+# Tiered CI: an Android component builds on Linux, so it runs on every pull request that changes code
+# it shares; the others wait for the full matrix. Their own folder always runs them.
+COMPONENT_IF = ("needs.changes.outputs.shared == 'true' || "
                 "contains(fromJSON(needs.changes.outputs.components), '__NAME__')")
+FULL_COMPONENT_IF = ("(needs.changes.outputs.shared == 'true' && needs.changes.outputs.full == 'true') || "
+                     "contains(fromJSON(needs.changes.outputs.components), '__NAME__')")
 
 # Jobs added to ci.yml for a component; add the job name to ci-result's needs and the component to
 # the `components` input of `changes`.
 CI_COMPONENTS = {
-    "android": f"""  # Android component __NAME__ in __PATH__: runs when its folder or the main code changed.
+    "android": f"""  # Android component __NAME__ in __PATH__: runs when its folder or the code it shares changed.
   __NAME__:
     needs: changes
     if: {COMPONENT_IF}
@@ -109,10 +126,11 @@ CI_COMPONENTS = {
       #   cargo ndk -t arm64-v8a -t x86_64 -P 26 -o __PATH__/app/src/main/jniLibs
       #   build -p <ffi crate> --lib --release
 """,
-    "ios": f"""  # iOS component __NAME__ in __PATH__: an unsigned simulator build with the component's own script.
+    "ios": f"""  # iOS component __NAME__ in __PATH__: an unsigned simulator build with the component's own script,
+  # when its folder changed or on a full run (macOS runners are few).
   __NAME__:
     needs: changes
-    if: {COMPONENT_IF}
+    if: {FULL_COMPONENT_IF}
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -125,10 +143,11 @@ CI_COMPONENTS = {
         run: ./__PATH__/build.sh
 """,
     "other": f"""  # Component __NAME__ (another platform) in __PATH__: its own build command, without signing.
-  # Ubuntu runners have Docker, for a build that runs in a container.
+  # Runs when its paths changed or on a full run. Ubuntu runners have Docker, for a build that runs
+  # in a container.
   __NAME__:
     needs: changes
-    if: {COMPONENT_IF}
+    if: {FULL_COMPONENT_IF}
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
@@ -137,6 +156,14 @@ CI_COMPONENTS = {
         run: __BUILD__
 """,
 }
+
+# The job added to release.yml when the repository has CI; add it to publish's needs. A pull request
+# and a version change do not run the whole matrix, so the release does, before it publishes.
+RELEASE_CI = """  # Every platform and component must pass CI before the release is published.
+  ci:
+    needs: check
+    uses: ./.github/workflows/ci.yml
+"""
 
 # Jobs added to release.yml for a component; add the job name to publish's needs.
 RELEASE_COMPONENTS = {
@@ -203,10 +230,17 @@ def ci(lang, cfg):
         lines += ["      groups: |", f"        {cfg['groups']}"]
     else:
         lines += ["      # groups: |", "      #   assets: assets/"]
+    if cfg["platforms"]:
+        lines += ["      # Code only one platform compiles: changing it also runs that platform on a pull request.",
+                  "      platforms: |"] + [f"        {p}" for p in cfg["platforms"]]
+    elif cfg["platforms"] is not None:
+        lines += ["      # Code only one platform compiles: changing it also runs that platform on a pull request.",
+                  "      # platforms: |", "      #   windows: src/platform/windows.rs src/platform/windows/" if lang == "rust"
+                  else "      #   windows: src/windows/"]
     active = [line for line in lines if not line.lstrip().startswith("#")]
     changes_with = ("    with:\n" if active else "    # with:\n") + "\n".join(lines) + "\n"
     if cfg["ci_with"] is None:
-        build = """  # The project's own checks; they run only when the main code changed.
+        build = """  # The project's own checks on Linux; they run only when the main code changed.
   build:
     needs: changes
     if: needs.changes.outputs.main == 'true'
@@ -214,6 +248,16 @@ def ci(lang, cfg):
     steps:
       - uses: actions/checkout@v7
       - run: echo "Replace with the project's build and tests"
+
+  # Every other platform: a job like this one, listed in ci-result's needs. It runs on a full run, and
+  # on a pull request that changes that platform's own code.
+  # windows:
+  #   needs: changes
+  #   if: >-
+  #     needs.changes.outputs.main == 'true' && (needs.changes.outputs.full == 'true'
+  #     || contains(fromJSON(needs.changes.outputs.platforms), 'windows'))
+  #   runs-on: windows-2025
+  #   steps: [...]
 """
     else:
         build = f"""  build:
@@ -232,23 +276,30 @@ run-name: >-
 on:
   push:
     branches: [master]
-  # labeled/unlabeled: adding the no-changelog label re-runs the changelog check.
+  # labeled/unlabeled: the label ci:full runs every platform, and no-changelog re-runs the changelog
+  # check.
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
-  # The merge queue's runs, when the repository turns the queue on; they build like a pull request.
+  # The merge queue's runs, when the repository turns the queue on; they run every platform.
   merge_group:
+  # The release runs this workflow on the tag, with every platform, before it publishes.
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A new push to a pull request cancels its older run; runs on master all finish.
+# A new push to a pull request cancels its older run; every other run has a group of its own, because
+# a group keeps one waiting run and cancels the rest, and the full runs on master must all finish.
 concurrency:
-  group: ci-${{{{ github.event.pull_request.number || github.ref }}}}
+  group: ci-${{{{ github.event.pull_request.number || github.run_id }}}}
   cancel-in-progress: ${{{{ github.event_name == 'pull_request' }}}}
 
 jobs:
   # docs, version or code, and which parts changed: docs-only and version-only changes skip builds.
+  # Tiered CI: a pull request builds on Linux; pushes to master, the merge queue, releases and the
+  # label ci:full run every platform. `ci-mode: full` in .github/personal-rules.yml runs every
+  # platform every time (/personal-rules:ci-mode full).
   changes:
     uses: {REPO}/changes.yml@{REF}
 {changes_with}
@@ -332,4 +383,5 @@ for kind, text in CI_COMPONENTS.items():
     write(f"ci-component-{kind}.yml", "# Jobs to add to ci.yml for a component; see the header of ci-<language>.yml.\n" + text)
 for kind, text in RELEASE_COMPONENTS.items():
     write(f"release-component-{kind}.yml", "# Jobs to add to release.yml for a component.\n" + text)
+write("release-job-ci.yml", "# Job to add to release.yml when the repository has CI.\n" + RELEASE_CI)
 print("written")

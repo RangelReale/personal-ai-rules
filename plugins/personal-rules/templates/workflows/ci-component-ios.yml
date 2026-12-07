@@ -1,8 +1,9 @@
 # Jobs to add to ci.yml for a component; see the header of ci-<language>.yml.
-  # iOS component __NAME__ in __PATH__: an unsigned simulator build with the component's own script.
+  # iOS component __NAME__ in __PATH__: an unsigned simulator build with the component's own script,
+  # when its folder changed or on a full run (macOS runners are few).
   __NAME__:
     needs: changes
-    if: needs.changes.outputs.main == 'true' || contains(fromJSON(needs.changes.outputs.components), '__NAME__')
+    if: (needs.changes.outputs.shared == 'true' && needs.changes.outputs.full == 'true') || contains(fromJSON(needs.changes.outputs.components), '__NAME__')
     runs-on: macos-26
     timeout-minutes: 60
     steps:

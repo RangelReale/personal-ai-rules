@@ -15,7 +15,7 @@ step_script() {
   awk -v pat="$2" '
     index($0, pat) { found = 1 }
     found && /run: \|/ { inrun = 1; next }
-    inrun && /^      - / { exit }
+    inrun && /[^ ]/ && !/^          / { exit }
     inrun { print }
   ' "$1" | sed 's/^          //'
 }
@@ -62,6 +62,7 @@ base=$(git rev-parse HEAD)
 classify() {
   EVENT=${EVENT:-pull_request} PR_BASE=$base BEFORE=${BEFORE:-} VERSION_FILES=$'Cargo.toml\n' \
     PATH_COMPONENTS=$'android: apps/android\nios: ports/ios\nweb: web/*.ts' CODE_PATHS=plugins/ \
+    PATH_PLATFORMS=$'windows: *_windows.rs src/win/\nmacos: src/apple/\nios: src/apple/' FULL_LABEL=${FULL_LABEL:-false} \
     IGNORE='site/ Taskfile.yml' PATH_GROUPS=$'deps: Cargo.lock deny.toml\nassets: assets/' FULL_PATHS='' \
     DEFAULT_BRANCH=master GITHUB_REF=${GITHUB_REF:-refs/pull/1/merge} GITHUB_OUTPUT=/dev/stdout \
     bash "$tmp/classify.sh" | sed -n "s/^\(${OUT:-kind\|main\|components}\)=//p" | tr '\n' ' ' | sed 's/ $//'
@@ -107,7 +108,51 @@ expect "push to master: full matrix" "$(EVENT=push BEFORE=$base GITHUB_REF=refs/
 echo doc >> README.md && git add -A && git commit -qm mqdoc
 expect "merge queue: docs only, no build" "$(EVENT=merge_group GITHUB_REF=refs/heads/gh-readonly-queue/master/pr-1-abc OUT='kind\|full' classify)" 'docs false'
 echo more >> src/main.rs && git add -A && git commit -qm mqcode
-expect "merge queue: code, quick matrix" "$(EVENT=merge_group GITHUB_REF=refs/heads/gh-readonly-queue/master/pr-1-abc OUT='kind\|full' classify)" 'code false'
+expect "merge queue: code, full matrix" "$(EVENT=merge_group GITHUB_REF=refs/heads/gh-readonly-queue/master/pr-1-abc OUT='kind\|full' classify)" 'code true'
+# Tiered CI: one platform's own code, the label ci:full and ci-mode: full. T prints the outputs in
+# the order main, shared, components, groups, platforms, full.
+T='main\|shared\|components\|groups\|platforms\|full'
+echo more >> src/main.rs && git add -A && git commit -qm shared
+expect "tiers: shared code on a pull request" "$(OUT=$T classify)" 'true true [] [] [] false'
+echo x > src/tray_windows.rs && git add -A && git commit -qm win
+expect "tiers: one platform's code" "$(OUT=$T classify)" 'true false [] [] ["windows"] false'
+mkdir -p src/apple && echo x > src/apple/a.rs && git add -A && git commit -qm apple
+expect "tiers: a platform named like a component runs it" "$(OUT=$T classify)" 'true false ["ios"] [] ["ios","macos"] false'
+mkdir -p src/win && echo x > src/win/a.rs && echo more >> src/main.rs && git add -A && git commit -qm both
+expect "tiers: one platform's code and shared code" "$(OUT=$T classify)" 'true true [] [] ["windows"] false'
+echo more >> apps/android/build.gradle.kts && git add -A && git commit -qm comp
+expect "tiers: a component's code is not shared" "$(OUT=$T classify)" 'false false ["android"] [] [] false'
+echo x > src/tray_windows.rs && git add -A && git commit -qm winpush
+expect "tiers: one platform's code on master" "$(EVENT=push BEFORE=$base GITHUB_REF=refs/heads/master OUT=$T classify)" 'true false [] [] ["windows"] true'
+echo more >> src/main.rs && git add -A && git commit -qm tag
+all='true true ["android","ios","web"] ["assets","deps"] ["ios","macos","windows"] true'
+expect "tiers: a release tag runs everything" "$(EVENT=push BEFORE=0000000000000000000000000000000000000000 GITHUB_REF=refs/tags/v1.0.0 OUT=$T classify)" "$all"
+echo more >> apps/android/build.gradle.kts && git add -A && git commit -qm label
+expect "ci:full label: everything" "$(FULL_LABEL=true OUT=$T classify)" "$all"
+echo doc >> README.md && git add -A && git commit -qm labeldoc
+expect "ci:full label: docs still build nothing" "$(FULL_LABEL=true OUT="kind\|$T" classify)" 'docs false false [] [] [] false'
+mkdir -p .github
+for mode in 'full' '"full"  # every run' "'full'"; do
+  printf 'stage: established\nci-mode: %s\n' "$mode" > .github/personal-rules.yml && echo more >> src/main.rs && git add -A && git commit -qm mode
+  expect "ci-mode: $mode: everything" "$(OUT=$T classify)" "$all"
+  mkdir -p .github
+done
+printf '# ci-mode: full\nci-mode: tiered\n' > .github/personal-rules.yml && echo more >> src/main.rs && git add -A && git commit -qm mode
+expect "ci-mode: tiered" "$(OUT=$T classify)" 'true true [] [] [] false'
+mkdir -p .github && printf 'ci-mode: full\n' > .github/personal-rules.yml && git add -A && git commit -qm modeonly
+expect "ci-mode: the switch itself builds nothing" "$(OUT="kind\|$T" classify)" 'docs false false [] [] [] false'
+
+# --- go-ci, rust-ci, cpp-ci: the quick matrix plus the platforms whose code changed
+for w in go-ci rust-ci cpp-ci; do
+  step_script "$W/$w.yml" "- id: matrix" > "$tmp/$w.sh"
+  add() { FULL=$1 QUICK=$2 PLATFORMS=$3 GITHUB_OUTPUT=/dev/null bash -e "$tmp/$w.sh" | tr -d '\r'; }
+  L='"ubuntu-26.04"' N='"windows-2025"' M='"macos-26"'
+  expect "$w: quick plus windows" "$(add "[$L,$N,$M]" "[$L]" '["windows"]')" "matrix=[$L,$N]"
+  expect "$w: linux is already there, ios is no runner" "$(add "[$L,$N,$M]" "[$L]" '["linux","ios","macos"]')" "matrix=[$L,$M]"
+  expect "$w: a platform outside the full matrix" "$(add "[$L]" "[$L]" '["windows"]')" "matrix=[$L]"
+  E='{"os":"windows-2025","preset":"w"}' Q='{"os":"ubuntu-26.04","preset":"l"}'
+  expect "$w: matrix entries" "$(add "[$E]" "[$Q]" '["windows"]')" "matrix=[$Q,$E]"
+done
 echo doc >> README.md && git add -A && git commit -qm pushdoc
 expect "docs push to master: no build" "$(EVENT=push BEFORE=$base GITHUB_REF=refs/heads/master OUT='kind\|full' classify)" 'docs false'
 

@@ -28,6 +28,12 @@ on:
           one passes its Windows entry instead.
         type: string
         default: '[{"os": "ubuntu-26.04", "preset": "linux", "setup": "sh scripts/setup.sh"}]'
+      platforms:
+        description: >-
+          JSON list of platforms (windows, macos, linux) a quick run adds, with their entries of
+          `matrix`: the `platforms` output of changes.yml
+        type: string
+        default: '[]'
       ccache:
         description: "'false' turns ccache off (it compiles through CMAKE_<LANG>_COMPILER_LAUNCHER)"
         type: string
@@ -45,11 +51,35 @@ permissions:
   contents: read
 
 jobs:
+  # Only a quick run that adds platforms needs this job; any other run uses an input as it is.
+  matrix:
+    if: inputs.full == 'false' && inputs.platforms != '[]' && inputs.platforms != ''
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - id: matrix
+        shell: bash
+        env:
+          FULL: ${{ inputs.matrix }}
+          QUICK: ${{ inputs.quick-matrix }}
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          matrix=$(jq -cn --argjson full "$FULL" --argjson quick "$QUICK" --argjson platforms "$PLATFORMS" '
+            def platform: (if type == "object" then .os else . end)
+              | if startswith("windows") then "windows" elif startswith("macos") then "macos" else "linux" end;
+            $quick + [$full[] | . as $entry
+              | select((platform | IN($platforms[])) and (any($quick[]; . == $entry) | not))]')
+          echo "matrix=$matrix" | tee -a "$GITHUB_OUTPUT"
+
   build:
+    needs: matrix
+    if: ${{ !cancelled() && needs.matrix.result != 'failure' }}
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.full == 'false' && inputs.quick-matrix || inputs.matrix) }}
+        include: ${{ fromJSON(needs.matrix.outputs.matrix || (inputs.full == 'false' && inputs.quick-matrix || inputs.matrix)) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:

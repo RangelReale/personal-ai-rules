@@ -1,6 +1,6 @@
 ---
 name: check
-description: Audit the current repository against the personal rules (base files, language basics, opted-in features, stage) and offer to fix what is missing or differs; with the argument "standard", also add the standard features it lacks (release, changelog). Use when asked to check, audit, fix or standardize a repository's setup, or to upgrade it to a newer personal-rules version.
+description: Audit the current repository against the personal rules (base files, language basics, opted-in features, stage) and offer to fix what is missing or differs; converts an existing CI to tiered CI (quick pull requests, every platform on master and before a release); with the argument "standard", also add the standard features it lacks (release, changelog). Use when asked to check, audit, fix or standardize a repository's setup, or to upgrade it to a newer personal-rules version.
 argument-hint: "[standard] [item ids to limit the audit]"
 disable-model-invocation: true
 ---
@@ -18,13 +18,16 @@ disable-model-invocation: true
    record does not mark `custom` is `differs: not managed`, fixed by adding it to `custom`, not by
    replacing it. With `ci`, audit the path rules too (reference,
    "Path rules"): list each top-level folder and whether a rule covers it, and propose `ignore`,
-   `components` and `groups` entries that would spare builds. Items
+   `components`, `groups` and `platforms` entries that would spare builds; and the tiers (reference,
+   "Tiered CI"): a CI that is not tiered, `custom` ones included, is always `differs: not tiered`,
+   with the job and tier table of "Converting an existing CI". Items
    for features the repository did not opt into are `➖`, not missing, unless the argument
    `standard` was given: then every standard feature the repository lacks (reference, "Standard
    features") is audited as `❌ missing (standard)`. Only read in this step: change nothing.
 4. Print the report in the format the reference gives, ending with the features not opted in.
    Say what you could not check (for example the ruleset, when `gh` is not signed in).
-5. Ask which `⚠️`/`❌` items to fix: all, a list of ids, or none. Do not change any file before the
+5. Ask which `⚠️`/`❌` items to fix: all, a list of ids, or none. A CI that is not tiered comes
+   first, marked recommended. Do not change any file before the
    answer.
 6. Fix the chosen items in a worktree, following the reference (a missing standard feature is set
    up as its `add-*` command does, and added to the record's `features`), then update `version` in

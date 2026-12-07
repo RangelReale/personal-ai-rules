@@ -1,0 +1,5 @@
+# Job to add to release.yml when the repository has CI.
+  # Every platform and component must pass CI before the release is published.
+  ci:
+    needs: check
+    uses: ./.github/workflows/ci.yml

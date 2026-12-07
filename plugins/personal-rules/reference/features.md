@@ -21,6 +21,7 @@ features: [release, changelog]   # any of: ci, release, changelog, dependabot, l
 release-environment: release     # environment with the signing secrets; '' = repository secrets
 custom: []            # features whose workflow the repository writes itself: ci, release
 ci-check: CI result   # the check branch protection requires (default `CI result`)
+ci-mode: tiered       # tiered (default): pull requests run a quick CI | full: every run tests everything
 merge-queue: false    # established only: pull requests merge through GitHub's merge queue
 components:           # other parts, each in its own folder, built on the main code
   - name: android
@@ -133,8 +134,8 @@ rules and the stage.
 - `.github/workflows/ci.yml` equals `templates/workflows/ci-<language>.yml` (`ci-generic.yml` for
   `none`) with the rules ref filled in, apart from the options the project set in `with:` and the
   component jobs below.
-- The build job passes `full` (see "Path rules" below); Rust also passes `deny` from the `deps`
-  group.
+- It follows "Tiered CI" below. The build job passes `full` and `platforms`; Rust also passes `deny`
+  from the `deps` group.
 - Must have: the `run-name` expression (`PR #<n>: <title>`), `pull_request` types including
   `labeled` and `unlabeled`, `changes` → `build` gated on `needs.changes.outputs.main == 'true'`,
   the `changelog` job (it passes when there is no `changelog.d/`), and the `ci-result` job named
@@ -145,6 +146,8 @@ rules and the stage.
   `pre-build` set from the repository's own native build, for example its Taskfile), listed in
   `ci-result`'s `needs`. An `other` component whose build needs a runner or tools the template
   lacks keeps the job's `if` and `needs`, and changes its steps.
+- Android components run on every pull request that changes code they share (they build on Linux);
+  `ios` and `other` ones run on full runs. Each also runs when its own paths change.
 - A component with `release-only: true` has no CI job: its build costs more runner time than
   catching a break before the release is worth (a Docker toolchain, a store SDK). Its paths still
   go into `changes`'s `components:`, so changes there skip the main build, and the release must
@@ -153,6 +156,67 @@ rules and the stage.
 - The ref is a tag of this repository; an older tag than the plugin's is `differs` (offer the
   upgrade, and read this repository's `CHANGELOG.md` for what changed).
 - Not allowed in stage `early` unless the user asks: early projects have no CI.
+
+**Tiered CI: quick on a pull request, everything before a release.** The default for every
+repository with CI.
+
+| Run | What it tests |
+|---|---|
+| Pull request | Linux: lint, tests, and the Android app when there is one |
+| ...that changes one platform's own code (`platforms`, below) | Linux and that platform |
+| ...that changes a component's folder | that component |
+| ...that changes a workflow, toolchain pin or lockfile, or has the label `ci:full` | every platform |
+| Merge queue (`merge-queue: true`) | every platform, before the merge |
+| Push to the default branch | every platform |
+| Release tag | every platform and component, before the release is published |
+
+Documentation and version-only changes build nothing on any of these except the tag.
+
+- **Test everything all the time:** `ci-mode: full` in the record, set by
+  `/personal-rules:ci-mode full` and undone by `/personal-rules:ci-mode tiered`. `changes.yml` reads
+  it from the record, so the workflows stay as they are. `check` reports it as `ℹ️ ci  mode: full`,
+  never as `differs`.
+- **Test everything once:** the label `ci:full` on the pull request (every path rule is off for it),
+  or `gh workflow run ci.yml --ref <branch>`.
+- **The cost of tiers:** without the merge queue, a break on another platform shows on `master`
+  after the merge. A red `master` run is fixed first.
+
+What to check, in a managed and in a `custom` CI:
+- `tiers`: on an ordinary pull request no job needs a Windows or macOS runner, and no Linux job
+  builds an `ios` or `other` component, unless that platform's or component's own paths changed. Jobs
+  for other platforms are gated on `needs.changes.outputs.full` (a job-level `if`, or the matrix),
+  never on workflow `paths`, which would leave the required check pending. A project that cannot
+  build on Linux uses its cheapest platform as the quick tier.
+- `full matrix`: the full matrix (`os`, or `matrix` for C++) holds every platform the release builds
+  or the README names, and the quick one; a project for fewer platforms lists only its own.
+- `platforms`: proposed for every platform with code of its own (see "Path rules").
+- `master runs finish`: only pull request runs share a `concurrency` group (see the template); a
+  group shared by pushes cancels the ones that wait.
+- `release gate` (with `release`): `release.yml` has the job of
+  `templates/workflows/release-job-ci.yml`, in `publish`'s `needs`, and `ci.yml` has the
+  `workflow_call` trigger. A CI that reads secrets is called with `secrets: inherit`.
+- `label`: `ci:full` exists (`gh label list`); create it with
+  `gh label create ci:full --description "Run CI on every platform"`.
+- `required checks`: the protection requires only `ci-check`. A platform's own check (`test
+  (windows-2025)`) never reports on a quick run and would block every merge: take it out of the
+  ruleset, through `/personal-rules:establish`, **before** merging the conversion.
+
+**Converting an existing CI.** `check` and `add-ci` convert every CI that is not tiered, `custom`
+ones included, without waiting to be asked about tiers: report `⚠️ ci  differs: not tiered (<what
+runs on every pull request>)`, list it first among the fixes, marked recommended, and include it in
+"all". Show a table of the jobs with the tier each gets, then:
+- managed `ci.yml`: move to the current template and ref; set `os`/`matrix` and the path rules;
+  replace each component job's `if` with the template's.
+- `custom` `ci.yml`: edit it, never replace it. Add the `changes` job (`changes.yml` of this
+  repository, at the rules ref) if it has none: `ci-mode`, `ci:full` and `platforms` come with it.
+  Keep the Linux jobs; gate each other job with
+  `needs.changes.outputs.main == 'true' && (needs.changes.outputs.full == 'true' || contains(fromJSON(needs.changes.outputs.platforms), '<platform>'))`,
+  or pick the matrix from `full`. A job that others need, or that uploads what they use, moves
+  with them. Add the triggers, the concurrency group and the release gate; every job stays in the
+  `ci-check` job's `needs`.
+- Leave what the jobs do unchanged: a conversion changes only when they run.
+- Not converted: a repository without CI (stage `early`), and `ci-mode: full`, which gets the same
+  workflow edits but keeps its mode.
 
 **Path rules: CI runs only what a change needs.** CI time is the main cost of these repositories,
 so every CI setup gets path rules fitted to the repository, and they are kept up to date (`check`
@@ -166,11 +230,26 @@ compares them with the tree). Survey the tree and propose, for the user to confi
 - `groups`: a signal for each job that only some files need (`deps: Cargo.lock deny.toml` for
   `cargo deny`; `assets: assets/` for an asset build; `web: web/` for a front end built apart), and
   gate that job on `contains(fromJSON(needs.changes.outputs.groups), '<name>')`.
+- `platforms`: the code that only one platform compiles, as `<name>: <paths>` (`windows`, `macos`,
+  `linux`). A pull request that changes it also runs that platform, and nothing that only shared code
+  affects (the other platforms, the apps). Look for:
+  - files the compiler or build selects by name: Go `*_windows.go`, `*_darwin.go`;
+  - files and folders named after a platform: `src/platform/*_windows.cpp`, `src/windows/`,
+    `src/platform/macos.rs`, `*.mm`, a Swift or C# folder;
+  - files that start with a whole-file condition: Rust `#![cfg(windows)]` or a module declared
+    `#[cfg(windows)] mod x;`, Go `//go:build windows`; CMake sources added only under `if(WIN32)`;
+  - a platform's packaging: `packaging/windows/`, `*.rc`, `*.iss`, `Info.plist`.
+
+  List only files that no other platform compiles: conditions inside a shared file do not qualify
+  (use the label `ci:full` there). Code two platforms share goes on both lines. Go's `*_linux.go` also builds on
+  Android: give it no line when there is an Android component. A line named like a component runs
+  that component: with an iOS app, `ios: *_darwin.go` next to the `macos` line. Files only one
+  component uses go into its `path` instead.
 - `full-paths`: files beyond the built-in list (workflows, toolchain pins, lockfiles,
   `CMakePresets.json`, `.gitattributes`) that can break one platform and not another.
-- The build jobs pass `full: ${{ needs.changes.outputs.full }}`: pull requests build on Linux only,
-  and the whole platform matrix runs on pushes to the default branch and on `full` changes. A C++
-  project without a `linux` preset passes its Windows entry as `quick-matrix`.
+- The build jobs pass `full: ${{ needs.changes.outputs.full }}` and
+  `platforms: ${{ needs.changes.outputs.platforms }}`. A C++ project without a `linux` preset passes
+  its Windows entry as `quick-matrix`.
 - After a change adds a folder or a job, update the rules in the same change.
 `check` reports a folder that no rule covers and no build reads (`⚠️ ci  differs: site/ triggers
 builds`), and a rule whose paths no longer exist.
@@ -186,6 +265,7 @@ With `release` in `custom`, audit "Custom workflows" below instead of the first 
 - Components: each has the job of `templates/workflows/release-component-<language>.yml`
   (placeholders as in `ci`), listed in `publish`'s `needs`. An `other` component uploads its
   package as an artifact named `release-<name>`, which `publish` attaches.
+- With `ci`: the release gate (see `ci`, "Tiered CI").
 - Release environment (when `release-environment` is not empty and a release job signs): the
   environment exists; create it, after asking, with
   `gh api -X PUT repos/{owner}/{repo}/environments/release`, then limit it to release tags:
@@ -208,7 +288,9 @@ replacement. `differs` lines name the missing piece.
   (skipped passes); the protection requires that name. Pull request runs are titled with the
   `run-name` expression (`⚠️` only). Path rules as in "Path rules" (by any means: `changes.yml`,
   `dorny/paths-filter`, a script): every top-level folder and every component path is covered,
-  docs-only changes build nothing, a component's job is gated on its paths or the main code. Each
+  docs-only changes build nothing, a component's job is gated on its paths or the main code. Tiers
+  as in "Tiered CI": a custom CI that tests every platform on every pull request is `differs: not
+  tiered`, fixed by its conversion edits. Each
   component has a job that builds it on pull requests that touch it; a component that only the
   release builds is `⚠️ ci  differs: <name> built only at release`, unless the record marks it
   `release-only` (then `ℹ️`, and its paths need only skip the main build). With `changelog`: a
@@ -216,7 +298,8 @@ replacement. `differs` lines name the missing piece.
 - `release`: starts on `v*` tags; fails when the tag differs from the version in the manifest
   (when the language keeps one); builds every component; publishes the GitHub release (a
   prerelease for `-rc.N`), with the changelog section as its notes when `changelog` is a feature;
-  signs only in jobs that use the record's `release-environment`.
+  signs only in jobs that use the record's `release-environment`; with `ci`, publishes only after
+  the full CI passed on the tag (the release gate).
 - Where a reusable workflow of this repository does the same job as the project's step (the
   changelog check, the version check), say so as a suggestion (`ℹ️`), not as `differs`.
 
@@ -280,7 +363,8 @@ switches it and sets `merge-queue` in the record (default `false`).
 - `merge-queue: true`: the ruleset also holds the rule of `templates/github/ruleset-merge-queue.json`
   (one group built at a time, up to five pull requests per group, merged when the group's newest
   commit passes, merge commits), and `strict_required_status_checks_policy` is `false`. The CI
-  workflow runs on `merge_group` (the templates do; a `custom` CI needs the trigger).
+  workflow runs on `merge_group` (the templates do; a `custom` CI needs the trigger), with every
+  platform: the queue closes the gap that tiered CI leaves.
 - `merge-queue: false`, or no key: no `merge_queue` rule, and `strict_required_status_checks_policy`
   is `true`.
 - A ruleset that disagrees with the record is `differs`; fix it with `/personal-rules:merge-queue`.
@@ -291,7 +375,7 @@ One line per item, grouped (Base, Language and components, Features, Stage):
 
 ```
 ✅ gitattributes        ok
-⚠️ ci                   differs: run-name missing; ref v0.1.0 < v0.3.0; webos built only at release
+⚠️ ci                   differs: not tiered (windows, macos on every pull request); run-name missing; ref v0.1.0 < v0.3.0; webos built only at release
 ✅ release              ok (custom: tag check, 9 platforms, notes from CHANGELOG.md)
 ➖ license              not a feature of this repository
 ❌ changelog            missing: changelog.d/README.md
