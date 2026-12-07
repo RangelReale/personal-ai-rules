@@ -4,6 +4,31 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] - 2026-12-07
+
+### Added
+
+- Tiered CI is the default: pull requests build on Linux, and every platform runs on master, in the
+  merge queue and, with the new release gate (`release-job-ci.yml`), on the tag before a release is
+  published.
+- `/personal-rules:ci-mode full` tests every platform and component on every run, and
+  `/personal-rules:ci-mode tiered` goes back; recorded as `ci-mode` in `.github/personal-rules.yml`.
+  The label `ci:full` does it for one pull request.
+- `changes.yml` takes `platforms`, the code that only one platform compiles: a pull request that changes
+  it also runs that platform, and no other. New outputs `platforms` and `shared`; `go-ci.yml`,
+  `rust-ci.yml` and `cpp-ci.yml` take `platforms`.
+- `/personal-rules:check` and `add-ci` convert an existing CI to tiered CI, custom workflows included.
+
+### Changed
+
+- Merge queue runs test every platform, not only Linux, and the queue waits up to 120 minutes for them.
+- The Go and Rust CI templates run Windows and macOS in the full matrix; iOS and `other` components
+  wait for a full run unless their own paths changed.
+
+### Fixed
+
+- CI runs on master no longer cancel each other while they wait, so each push gets its full run.
+
 ## [0.9.0] - 2026-12-07
 
 ### Added
