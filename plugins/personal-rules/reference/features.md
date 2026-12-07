@@ -190,6 +190,11 @@ What to check, in a managed and in a `custom` CI:
 - `full matrix`: the full matrix (`os`, or `matrix` for C++) holds every platform the release builds
   or the README names, and the quick one; a project for fewer platforms lists only its own.
 - `platforms`: proposed for every platform with code of its own (see "Path rules").
+- `platform code`: in a repository built for more than one platform, no shared file holds code
+  that only some platforms compile ("Platform code in files of its own", below). Report
+  `⚠️ ci  differs: platform code in shared files (<files>)`; the fix is
+  `/personal-rules:split-platforms` (`${CLAUDE_PLUGIN_ROOT}/skills/split-platforms/SKILL.md`),
+  which also refreshes `platforms`.
 - `master runs finish`: only pull request runs share a `concurrency` group (see the template); a
   group shared by pushes cancels the ones that wait.
 - `release gate` (with `release`): `release.yml` has the job of
@@ -214,6 +219,10 @@ runs on every pull request>)`, list it first among the fixes, marked recommended
   or pick the matrix from `full`. A job that others need, or that uploads what they use, moves
   with them. Add the triggers, the concurrency group and the release gate; every job stays in the
   `ci-check` job's `needs`.
+- Platform code inside shared files leaves `platforms` blind to it: when the survey finds some,
+  offer the split (`/personal-rules:split-platforms`) as part of the fix, in the same worktree and
+  before the path rules are written. Without it, a pull request that changes those conditions
+  tests only Linux: say so.
 - Leave what the jobs do unchanged: a conversion changes only when they run.
 - Not converted: a repository without CI (stage `early`), and `ci-mode: full`, which gets the same
   workflow edits but keeps its mode.
@@ -241,7 +250,8 @@ compares them with the tree). Survey the tree and propose, for the user to confi
   - a platform's packaging: `packaging/windows/`, `*.rc`, `*.iss`, `Info.plist`.
 
   List only files that no other platform compiles: conditions inside a shared file do not qualify
-  (use the label `ci:full` there). Code two platforms share goes on both lines. Go's `*_linux.go` also builds on
+  (move them with `/personal-rules:split-platforms`, below; until then a change there needs the
+  label `ci:full`). Code two platforms share goes on both lines. Go's `*_linux.go` also builds on
   Android: give it no line when there is an Android component. A line named like a component runs
   that component: with an iOS app, `ios: *_darwin.go` next to the `macos` line. Files only one
   component uses go into its `path` instead.
@@ -253,6 +263,31 @@ compares them with the tree). Survey the tree and propose, for the user to confi
 - After a change adds a folder or a job, update the rules in the same change.
 `check` reports a folder that no rule covers and no build reads (`⚠️ ci  differs: site/ triggers
 builds`), and a rule whose paths no longer exist.
+
+**Platform code in files of its own.** `platforms` can only name whole files, so code that only
+some platforms compile lives in files or folders of its own, never inside a file that every
+platform compiles. `/personal-rules:split-platforms` moves it, without changing behaviour.
+- What moves: in a shared file, an item, block or branch under a platform condition: Rust
+  `#[cfg(...)]` with `windows`, `unix`, `target_os`, `target_family`, `target_vendor`; Go
+  `runtime.GOOS` branches with platform logic of their own (more than picking a value); C and
+  C++ `#if`/`#ifdef` on `_WIN32`, `__APPLE__`, `__linux__`, `__ANDROID__`, `TARGET_OS_*`,
+  `Q_OS_*`; CMake `if(WIN32)`, `if(APPLE)`, `if(ANDROID)` blocks beyond the line that adds a
+  platform's sources.
+- What stays: the selector itself (one `#[cfg] #[path] mod` line per platform, a CMake `if` that
+  adds one file); expressions that compile everywhere and pick a value (`cfg!()`, a
+  `runtime.GOOS` that picks a name); test gates (`#[cfg(test)]`); lint-only `#[cfg_attr(..., allow(...))]`; small examples; manifests
+  (`[target.'cfg(...)'.dependencies]`); conditions that are not platforms (`feature = ...`,
+  `debug_assertions`).
+- Layout: one file per platform with the same API (Rust `#[cfg(windows)] #[path =
+  "platform/windows.rs"] mod platform;` plus a `not(any(...))` fallback; Go `x_windows.go` and
+  `x_other.go`; C++ `src/platform/<Thing>_<platform>.cpp` behind one header). A platform without
+  the feature gets a no-op or a stub with the same API, so call sites and public types carry no
+  condition. A backend every platform but one uses (cpal everywhere but Android) gets a file of
+  its own too, on no `platforms` line.
+- `platforms` lines: a file two platforms compile (`virtual_none.rs` for Windows and iOS) goes on
+  both lines; a file only one component uses goes in that component's `path`; Linux needs no line
+  when it is the quick tier; folders that only the release reads (desktop packaging scripts) go
+  in `ignore`, not on a line.
 
 ### `release`
 
@@ -375,7 +410,7 @@ One line per item, grouped (Base, Language and components, Features, Stage):
 
 ```
 ✅ gitattributes        ok
-⚠️ ci                   differs: not tiered (windows, macos on every pull request); run-name missing; ref v0.1.0 < v0.3.0; webos built only at release
+⚠️ ci                   differs: not tiered (windows, macos on every pull request); run-name missing; ref v0.1.0 < v0.3.0; webos built only at release; platform code in shared files (src/audio.rs)
 ✅ release              ok (custom: tag check, 9 platforms, notes from CHANGELOG.md)
 ➖ license              not a feature of this repository
 ❌ changelog            missing: changelog.d/README.md

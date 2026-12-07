@@ -131,6 +131,7 @@ it merges. `/personal-rules:merge-queue off` goes back to merging each pull requ
 | `/personal-rules:check standard` | The same, and also adds the **standard features** the repository lacks: `release` and `changelog` (CI comes with `establish`, or whenever you ask for `add-ci`) |
 | `/personal-rules:establish` | Adds CI, then (after you confirm the JSON) creates the `master` ruleset: pull requests only, `CI result` required |
 | `/personal-rules:ci-mode full\|tiered` | `full` tests every platform and component on every run; `tiered` goes back to the default. Recorded as `ci-mode` |
+| `/personal-rules:split-platforms [paths]` | Finds code only one platform compiles inside shared files (Rust `#[cfg]`, Go `runtime.GOOS`, C++ `#ifdef _WIN32`, CMake `if(WIN32)`), lists it, and after you agree moves it into files of its own without changing behaviour; then refreshes the `platforms` path rules and says which platforms it could not compile locally |
 | `/personal-rules:merge-queue on\|off` | Turns GitHub's merge queue on or off for an established repository (after you confirm the ruleset change), and records it as `merge-queue` |
 | `/personal-rules:mmp` | Merges the current worktree's work into master and pushes, by the repository's stage: a local `--no-ff` merge for `early`, a pull request merged on a green `CI result` for `established`. Commits, adds a missing changelog fragment, runs the checks, then removes the worktree and branch. `/personal-rules:mmp after PR 38` (or `after #38`, `after 38`, `after 38, 41`) first waits for those pull requests to merge, and `after all` for every open one except drafts and its own; then it merges master into the branch and always runs the checks on the result. Also runs when you say "mmp" |
 | `/personal-rules:release [patch\|minor\|major\|X.Y.Z]` | Raises the version, merges `changelog.d/`, lands the version change, pushes the `vX.Y.Z` tag, watches the release |
@@ -170,6 +171,7 @@ CI speed is the point of `changes.yml`; every caller gates its jobs on it:
   runs only when the main code changed.
 - **Per platform:** `platforms` lists the code that only one platform compiles (`*_windows.go`,
   `src/platform/*_macos.cpp`); a pull request that changes it also runs that platform, and no other.
+  `/personal-rules:split-platforms` moves such code out of shared files so the rules can see it.
 - **Per signal:** `groups` gate jobs that only some files need, such as `cargo deny` on
   `Cargo.lock`/`deny.toml`.
 - **Tiered:** pull requests build on Linux (with the Android app, if there is one); every platform

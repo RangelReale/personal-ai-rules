@@ -46,6 +46,9 @@ section adds to them.
     see the `go-server-android-app` skill if it is installed.
 - One command builds both: a Taskfile task (`task android`, with `android:libs` as its dependency)
   or a `build.sh` in the component. CI's `pre-build` runs the same native build.
+- Native code only Android compiles (Rust `#[cfg(target_os = "android")]`, Go `*_android.go`)
+  goes in a file of its own, listed in the component's `path`; a desktop feature Android lacks gets
+  a stub file with the same API (`sender_android.rs`), so shared types carry no condition.
 - A change to the main code can break the app: when the FFI surface or the server's interface
   changes, build the APK too.
 - The app's version is the repository's tag (`-PappVersion`), like the main code's; it never has a

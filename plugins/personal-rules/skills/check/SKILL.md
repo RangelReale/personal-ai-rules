@@ -18,7 +18,9 @@ disable-model-invocation: true
    record does not mark `custom` is `differs: not managed`, fixed by adding it to `custom`, not by
    replacing it. With `ci`, audit the path rules too (reference,
    "Path rules"): list each top-level folder and whether a rule covers it, and propose `ignore`,
-   `components`, `groups` and `platforms` entries that would spare builds; and the tiers (reference,
+   `components`, `groups` and `platforms` entries that would spare builds; platform code left in
+   shared files (reference, "Platform code in files of its own": `differs`, fixed by the procedure
+   of `/personal-rules:split-platforms`, whose list is shown and agreed first); and the tiers (reference,
    "Tiered CI"): a CI that is not tiered, `custom` ones included, is always `differs: not tiered`,
    with the job and tier table of "Converting an existing CI". Items
    for features the repository did not opt into are `➖`, not missing, unless the argument

@@ -42,6 +42,9 @@ Go is the main language; the apps are components in their own folders (`ports/an
   separate program, so it links Go as a `c-archive` instead.
 - Keep platform code out of the library: desktop or mobile wrappers live in their own folders or
   modules, and every port goes through one entry point so `main` packages stay thin.
+- Inside a package, platform code goes in files picked by name (`x_windows.go`, `x_darwin.go`, and
+  `x_other.go` under `//go:build !windows && !darwin`) with the same functions, not in
+  `runtime.GOOS` branches, so CI's `platforms` rules see it. `*_linux.go` also builds for Android.
 - Cross-compile the phone builds to catch desktop-only assumptions:
   `GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build ./cmd/<server>`.
 
