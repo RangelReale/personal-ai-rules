@@ -6,12 +6,20 @@ name: changes
 #   kind=version     only the project's version and the changelog changed (a release's version change)
 #   kind=code        anything else (always for a first push, a force-push, a schedule or a dispatch)
 #   main=true        code outside every component changed (the main language's code)
+#   shared=true      main code that is not only one platform's changed (outside `platforms` too), so
+#                    every component built on it may be affected
 #   components=[…]   JSON list of the components whose paths have code changes
 #   groups=[…]       JSON list of the groups whose paths have code changes (for jobs that only some
 #                    files need: dependency audits on lockfiles, asset builds on assets/, …)
+#   platforms=[…]    JSON list of the platforms whose own code changed, so a pull request that changes
+#                    Windows code also runs Windows, and no other platform
 #   full=true        a change that can break any platform: workflows, toolchain pins, lockfiles, the
-#                    paths in `full-paths`; also every push to the default branch. Callers can run
-#                    the whole platform matrix on `full` and a smaller one otherwise.
+#                    paths in `full-paths`; also every push to the default branch and every merge
+#                    queue run. Callers run the whole platform matrix on `full` and a smaller one
+#                    otherwise (tiered CI).
+# To test everything: the pull request label `ci:full` (that pull request), or `ci-mode: full` in
+# .github/personal-rules.yml (every run). Both turn every output on for a code change; documentation
+# and version-only changes still build nothing.
 # A job-level `if` keeps the required check reporting, unlike workflow `paths-ignore`.
 #
 # Paths, here and in every input: one or more per line or separated by spaces, relative to the
@@ -51,6 +59,13 @@ on:
           code; the group only adds a signal.
         type: string
         default: ''
+      platforms:
+        description: >-
+          Platforms, one per line, as "<name>: <paths>", for code that only that platform compiles,
+          for example "windows: *_windows.go" (names: windows, macos, linux, or a component's name,
+          which then runs that component). These files still count as main code.
+        type: string
+        default: ''
       full-paths:
         description: More paths that need the whole platform matrix, on top of the built-in list
         type: string
@@ -65,12 +80,18 @@ on:
       main:
         description: "'true' when code outside the components changed"
         value: ${{ jobs.classify.outputs.main }}
+      shared:
+        description: "'true' when main code that is not only one platform's changed"
+        value: ${{ jobs.classify.outputs.shared }}
       components:
         description: JSON list of the components with code changes, for example ["android"]
         value: ${{ jobs.classify.outputs.components }}
       groups:
         description: JSON list of the groups with code changes, for example ["deps"]
         value: ${{ jobs.classify.outputs.groups }}
+      platforms:
+        description: JSON list of the platforms whose own code changed, for example ["windows"]
+        value: ${{ jobs.classify.outputs.platforms }}
       full:
         description: "'true' when the whole platform matrix should run"
         value: ${{ jobs.classify.outputs.full }}
@@ -86,8 +107,10 @@ jobs:
       kind: ${{ steps.classify.outputs.kind }}
       code: ${{ steps.classify.outputs.code }}
       main: ${{ steps.classify.outputs.main }}
+      shared: ${{ steps.classify.outputs.shared }}
       components: ${{ steps.classify.outputs.components }}
       groups: ${{ steps.classify.outputs.groups }}
+      platforms: ${{ steps.classify.outputs.platforms }}
       full: ${{ steps.classify.outputs.full }}
     steps:
       - uses: actions/checkout@v7
@@ -106,7 +129,9 @@ jobs:
           CODE_PATHS: ${{ inputs.code-paths }}
           PATH_COMPONENTS: ${{ inputs.components }}
           PATH_GROUPS: ${{ inputs.groups }}
+          PATH_PLATFORMS: ${{ inputs.platforms }}
           FULL_PATHS: ${{ inputs.full-paths }}
+          FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
         run: |
           set -euo pipefail
           set -f  # path patterns are matched against changed files, never expanded
@@ -173,12 +198,17 @@ jobs:
           default_push=false
           if [ "$EVENT" = push ] && [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ]; then default_push=true; fi
 
-          kind=code main=true full=true
-          components=$(names "$PATH_COMPONENTS") groups=$(names "$PATH_GROUPS")
+          # Test everything: asked for this pull request, or for the whole repository.
+          ci_mode=$(sed -n "s/^ci-mode:[[:space:]]*[\"']\{0,1\}\([a-z]*\).*/\1/p" .github/personal-rules.yml 2>/dev/null | head -1 || true)
+          everything=false
+          if [ "$FULL_LABEL" = true ] || [ "$ci_mode" = full ]; then everything=true; fi
+
+          kind=code main=true shared=true full=true
+          components=$(names "$PATH_COMPONENTS") groups=$(names "$PATH_GROUPS") platforms=$(names "$PATH_PLATFORMS")
           if [ -n "$base" ]; then
             files=$(git diff --name-only "$base" HEAD)
             vfiles=$(printf '%s\n' "$VERSION_FILES" | tr -s '[:space:]' '\n' | grep -v '^$' || true)
-            version=0 code=0 main=false full=false components="" groups=""
+            version=0 code=0 main=false shared=false full=false components="" groups="" platforms=""
             # Manifests: only their own version line may change, e.g. `version = "1.2.0"` under
             # [package], `"version": "1.2.0"`, `VERSION 1.2.0` in project(), or the bare version.
             versions=""
@@ -219,7 +249,13 @@ jobs:
               fi
               code=1
               c=$(named "$file" "$PATH_COMPONENTS" | head -1)
-              if [ -z "$c" ]; then main=true; else components=$(printf '%s\n%s' "$components" "$c"); fi
+              if [ -n "$c" ]; then
+                components=$(printf '%s\n%s' "$components" "$c")
+              else
+                main=true
+                p=$(named "$file" "$PATH_PLATFORMS")
+                if [ -z "$p" ]; then shared=true; else platforms=$(printf '%s\n%s' "$platforms" "$p"); fi
+              fi
               groups=$(printf '%s\n%s' "$groups" "$(named "$file" "$PATH_GROUPS")")
               # shellcheck disable=SC2086
               if matches "$file" $builtin_full $FULL_PATHS; then full=true; fi
@@ -229,21 +265,33 @@ jobs:
             else kind=docs
             fi
           fi
-          if [ "$kind" = code ] && [ "$default_push" = true ]; then full=true; fi
-          if [ "$kind" != code ]; then main=false full=false components="" groups=""; fi
+          # A platform named like a component runs that component.
+          while IFS= read -r c; do
+            if [ -n "$c" ] && grep -qxF -- "$c" <<< "$platforms"; then components=$(printf '%s\n%s' "$components" "$c"); fi
+          done <<< "$(names "$PATH_COMPONENTS")"
+          # A merge queue run is the last one before the merge, so it tests every platform.
+          if [ "$default_push" = true ] || [ "$EVENT" = merge_group ]; then full=true; fi
+          if [ "$everything" = true ]; then
+            main=true shared=true full=true
+            components=$(names "$PATH_COMPONENTS") groups=$(names "$PATH_GROUPS") platforms=$(names "$PATH_PLATFORMS")
+          fi
+          if [ "$kind" != code ]; then main=false shared=false full=false components="" groups="" platforms=""; fi
           code=$([ "$kind" = code ] && echo true || echo false)
           components_json=$(printf '%s\n' "$components" | json)
           groups_json=$(printf '%s\n' "$groups" | json)
+          platforms_json=$(printf '%s\n' "$platforms" | json)
           {
             echo "kind=$kind"
             echo "code=$code"
             echo "main=$main"
+            echo "shared=$shared"
             echo "components=$components_json"
             echo "groups=$groups_json"
+            echo "platforms=$platforms_json"
             echo "full=$full"
           } >> "$GITHUB_OUTPUT"
           {
             echo "### Changes"
-            echo "kind: \`$kind\` · main code: \`$main\` · components: \`$components_json\` · groups: \`$groups_json\` · full matrix: \`$full\`"
+            echo "kind: \`$kind\` · main code: \`$main\` · components: \`$components_json\` · groups: \`$groups_json\` · platforms: \`$platforms_json\` · full matrix: \`$full\`"
           } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
-          echo "Changes: kind=$kind main=$main components=$components_json groups=$groups_json full=$full"
+          echo "Changes: kind=$kind main=$main components=$components_json groups=$groups_json platforms=$platforms_json full=$full"

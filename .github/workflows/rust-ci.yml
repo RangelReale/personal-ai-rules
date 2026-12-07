@@ -20,6 +20,12 @@ on:
         description: JSON list of runner images when full is 'false'
         type: string
         default: '["ubuntu-26.04"]'
+      platforms:
+        description: >-
+          JSON list of platforms (windows, macos, linux) a quick run adds, with their entries of
+          `os`: the `platforms` output of changes.yml
+        type: string
+        default: '[]'
       deny:
         description: >-
           'true' runs `cargo deny check bans licenses sources` (needs deny.toml), for example when
@@ -45,11 +51,35 @@ permissions:
   contents: read
 
 jobs:
+  # Only a quick run that adds platforms needs this job; any other run uses an input as it is.
+  matrix:
+    if: inputs.full == 'false' && inputs.platforms != '[]' && inputs.platforms != ''
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - id: matrix
+        shell: bash
+        env:
+          FULL: ${{ inputs.os }}
+          QUICK: ${{ inputs.quick-os }}
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          matrix=$(jq -cn --argjson full "$FULL" --argjson quick "$QUICK" --argjson platforms "$PLATFORMS" '
+            def platform: (if type == "object" then .os else . end)
+              | if startswith("windows") then "windows" elif startswith("macos") then "macos" else "linux" end;
+            $quick + [$full[] | . as $entry
+              | select((platform | IN($platforms[])) and (any($quick[]; . == $entry) | not))]')
+          echo "matrix=$matrix" | tee -a "$GITHUB_OUTPUT"
+
   test:
+    needs: matrix
+    if: ${{ !cancelled() && needs.matrix.result != 'failure' }}
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.full == 'false' && inputs.quick-os || inputs.os) }}
+        os: ${{ fromJSON(needs.matrix.outputs.matrix || (inputs.full == 'false' && inputs.quick-os || inputs.os)) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
