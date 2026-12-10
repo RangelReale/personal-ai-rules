@@ -167,26 +167,28 @@ mkdir changelog.d && echo doc > changelog.d/README.md && echo code > main.c
 git add -A && git commit -qm base
 kbase=$(git rev-parse HEAD)
 clcheck() { # prints the exit code, then resets
-  BASE=$kbase KIND=${KIND:-code} NO_CHANGELOG=${NO_CHANGELOG:-false} bash "$tmp/clcheck.sh" > /dev/null 2>&1
+  BASE=$kbase bash "$tmp/clcheck.sh" > /dev/null 2>&1
   echo $?
   git reset -q --hard "$kbase"
 }
 echo more >> main.c && git add -A && git commit -qm c
-expect "changelog-check: code without a fragment fails" "$(clcheck)" 1
-echo more >> main.c && git add -A && git commit -qm c
-expect "changelog-check: no-changelog label passes" "$(NO_CHANGELOG=true clcheck)" 0
+expect "changelog-check: code without a fragment passes" "$(clcheck)" 0
+echo "   " > changelog.d/e.fixed.md && git add -A && git commit -qm c
+expect "changelog-check: an empty fragment fails" "$(clcheck)" 1
+echo "- x" > changelog.d/x.misc.md && git add -A && git commit -qm c
+expect "changelog-check: an unknown type fails" "$(clcheck)" 1
 echo more >> main.c && echo "- y" > changelog.d/y.fixed.md && git add -A && git commit -qm c
 expect "changelog-check: code with a fragment passes" "$(clcheck)" 0
 echo "# Changelog" > CHANGELOG.md && git add -A && git commit -qm setup
-expect "changelog-check: adding CHANGELOG.md passes" "$(KIND=version NO_CHANGELOG=true clcheck)" 0
+expect "changelog-check: adding CHANGELOG.md passes" "$(clcheck)" 0
 echo "# Changelog" > CHANGELOG.md && git add -A && git commit -qm setup
 kbase=$(git rev-parse HEAD)
 echo "edit" >> CHANGELOG.md && git add -A && git commit -qm edit
-expect "changelog-check: editing CHANGELOG.md fails" "$(KIND=version NO_CHANGELOG=true clcheck)" 1
+expect "changelog-check: editing CHANGELOG.md fails" "$(clcheck)" 1
 echo "- z" > changelog.d/z.added.md && git add -A && git commit -qm frag
 kbase=$(git rev-parse HEAD)
 git rm -q changelog.d/z.added.md && echo "## [1.0.0]" >> CHANGELOG.md && git add -A && git commit -qm release
-expect "changelog-check: a release edits CHANGELOG.md" "$(KIND=version clcheck)" 0
+expect "changelog-check: a release edits CHANGELOG.md" "$(clcheck)" 0
 
 # --- changelog.sh and the notes release-publish.yml extracts
 mkdir -p "$tmp/l/changelog.d" && cd "$tmp/l" || exit 1

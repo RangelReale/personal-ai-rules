@@ -276,8 +276,7 @@ run-name: >-
 on:
   push:
     branches: [master]
-  # labeled/unlabeled: the label ci:full runs every platform, and no-changelog re-runs the changelog
-  # check.
+  # labeled/unlabeled: the label ci:full runs every platform; adding or removing it re-runs CI.
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
   # The merge queue's runs, when the repository turns the queue on; they run every platform.
@@ -309,8 +308,6 @@ jobs:
     needs: changes
     if: github.event_name == 'pull_request'
     uses: {REPO}/changelog-check.yml@{REF}
-    with:
-      kind: ${{{{ needs.changes.outputs.kind }}}}
 
   # The only check branch protection requires. Skipped jobs pass, so jobs can be added without
   # touching the protection: list every other job in needs.

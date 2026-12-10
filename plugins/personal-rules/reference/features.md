@@ -343,14 +343,19 @@ replacement. `differs` lines name the missing piece.
 - `changelog.d/README.md` equals `templates/repo/changelog.d-README.md`; the project's own text is
   `ok` when it keeps the same file names (`<branch>.<type>.md`) and types.
 - `CHANGELOG.md` exists (create the Keep a Changelog header when missing).
-- With `ci`: the `changelog` job is in `ci.yml`.
-- The `no-changelog` label exists (`gh label list`); create it with
-  `gh label create no-changelog --description "No user-visible change"`.
+- With `ci`: the `changelog` job is in `ci.yml`, with no `with:` block. A leftover
+  `kind: ${{ needs.changes.outputs.kind }}` (before 0.12.0) is `differs`: `changelog-check.yml`
+  0.12.0 and later has no `kind` input, so a caller that passes it fails. Fix: delete the `with:`
+  block together with raising the ref.
+- CI never requires a fragment, so there is no `no-changelog` label. A leftover label
+  (`gh label list`) is `ℹ️`: offer `gh label delete no-changelog --yes`. A repository without it is
+  `ok`.
 
 ### `dependabot`
 
-- `.github/dependabot.yml` has the `github-actions` entry of `templates/github/dependabot.yml`
-  (with the `no-changelog` label); keep other ecosystems the project added.
+- `.github/dependabot.yml` has the `github-actions` entry of `templates/github/dependabot.yml`;
+  keep other ecosystems the project added. A leftover `labels: [no-changelog]` (and its comment)
+  is `differs`: delete it.
 
 ### `license`
 
