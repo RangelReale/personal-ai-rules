@@ -2,20 +2,12 @@ name: changelog-check
 
 # On a pull request, checks the changelog fragments in changelog.d/:
 # - each fragment is named <name>.<type>.md with a Keep a Changelog type and is not empty;
-# - a change of kind "code" adds at least one fragment, unless the pull request has the label
-#   no-changelog (for changes people who use the project would not notice) or comes from
-#   Dependabot;
-# CHANGELOG.md itself may change only together with removed fragments (a release); adding it
-# (setting up the changelog) is allowed.
+# - CHANGELOG.md changes only together with removed fragments (a release); adding it (setting up
+#   the changelog) is allowed.
+# A pull request without a fragment passes: whether a change needs one is for the author to judge.
 # Without a changelog.d/ folder there is nothing to check, so callers can always include this job.
-# Callers trigger on pull_request types labeled and unlabeled too, so adding the label re-runs it.
 on:
   workflow_call:
-    inputs:
-      kind:
-        description: The change kind from changes.yml (docs, version or code)
-        type: string
-        default: code
 
 permissions:
   contents: read
@@ -33,8 +25,6 @@ jobs:
         shell: bash
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
-          KIND: ${{ inputs.kind }}
-          NO_CHANGELOG: ${{ contains(github.event.pull_request.labels.*.name, 'no-changelog') || github.event.pull_request.user.login == 'dependabot[bot]' }}
         run: |
           set -euo pipefail
           if [ ! -d changelog.d ]; then
@@ -58,14 +48,9 @@ jobs:
             echo "Not a pull request: only fragment names were checked."
             exit $status
           fi
-          added=$(git diff --name-only --diff-filter=A "$BASE" HEAD -- changelog.d/ | grep -v '/README.md$' || true)
           removed=$(git diff --name-only --diff-filter=D "$BASE" HEAD -- changelog.d/ || true)
           if git diff --quiet --diff-filter=M "$BASE" HEAD -- CHANGELOG.md; then :; elif [ -z "$removed" ]; then
             echo "::error file=CHANGELOG.md::Do not edit CHANGELOG.md; add a fragment in changelog.d/. Only a release merges them."
-            status=1
-          fi
-          if [ "$KIND" = code ] && [ -z "$added" ] && [ "$NO_CHANGELOG" != true ]; then
-            echo "::error::Add a fragment in changelog.d/ (see changelog.d/README.md), or label the pull request no-changelog."
             status=1
           fi
           exit $status

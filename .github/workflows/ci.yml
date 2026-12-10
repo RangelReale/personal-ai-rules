@@ -9,9 +9,7 @@ run-name: >-
 on:
   push:
     branches: [master]
-  # labeled/unlabeled: adding the no-changelog label re-runs the changelog check.
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
   workflow_dispatch:
 
 permissions:
@@ -80,8 +78,6 @@ jobs:
     needs: changes
     if: github.event_name == 'pull_request'
     uses: ./.github/workflows/changelog-check.yml
-    with:
-      kind: ${{ needs.changes.outputs.kind }}
 
   # The only check branch protection requires. Skipped jobs pass.
   ci-result:
