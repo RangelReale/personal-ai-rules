@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.13.0] - 2026-12-11
+
+### Added
+
+- `library: true` in `.github/personal-rules.yml` marks a Rust or Go repository as a library: its
+  release workflow is `templates/workflows/release-<language>-library.yml`, which checks the tag
+  and publishes the GitHub release with the changelog notes and no files, instead of building
+  binaries that a library does not have. `check` reports a library still on the binary template
+  as `differs`.
+
 ## [0.12.0] - 2026-12-10
 
 ### Removed
