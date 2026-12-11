@@ -147,7 +147,8 @@ project's own changes.
 ## Reusable workflows
 
 Project callers live in [`templates/workflows`](plugins/personal-rules/templates/workflows)
-(`ci-<language>.yml`, `release-<language>.yml`, plus `-generic` for other languages, and
+(`ci-<language>.yml`, `release-<language>.yml`, plus `-generic` for other languages,
+`release-<language>-library.yml` for a Rust or Go library, which publishes no files, and
 `ci-component-*.yml`/`release-component-*.yml`, the jobs a component adds). They call:
 
 | Workflow | Purpose |
