@@ -5,6 +5,8 @@ Edit this script, not the generated files; CI fails when they differ.
 
 Outputs:
   ci-<language>.yml, release-<language>.yml    whole workflows for the main language
+  release-<language>-library.yml               the release of a library (`library: true` in the
+                                               record): no release files, only the notes
   ci-component-<kind>.yml, release-component-<kind>.yml
                                                jobs to add for a component (an Android app, an
                                                iOS port or another platform's port inside a Rust
@@ -48,7 +50,7 @@ LANGS = {
     with:
       version: ${{{{ needs.check.outputs.version }}}}
       # package: ./cmd/<name>      # the main package, if not the repository root
-      # A library has no binaries: delete this job and `build` from publish's needs.
+      # A library has no binaries: set `library: true` in the record (release-go-library.yml).
 """},
     "rust": {"version_files": "Cargo.toml", "groups": "deps: Cargo.lock deny.toml", "platforms": [],
              "ci_with": """    with:
@@ -65,6 +67,7 @@ LANGS = {
     with:
       version: ${{{{ needs.check.outputs.version }}}}
       # bins: <binary names>       # defaults to the repository name
+      # A library has no binaries: set `library: true` in the record (release-rust-library.yml).
 """},
     "android": {"version_files": "", "groups": "", "platforms": None, "ci_with": "", "release_build": f"""  build:
     needs: check
@@ -328,13 +331,29 @@ jobs:
 """
 
 
-def release(lang, cfg):
+# Languages whose repository may be a library: a release without files (`library: true`).
+LIBRARY_LANGS = ["go", "rust"]
+
+
+def release(lang, cfg, library=False):
     vf = cfg["version_files"]
     check_with = "    with:\n      version-files: " + vf + "\n" if vf else ""
+    if library:
+        what = """# Pushing a tag vX.Y.Z (or vX.Y.Z-rc.N, a prerelease) checks it and publishes the GitHub release of
+# a library: the changelog section as notes, no files (users build from the tag). To redo a failed
+# run, re-run its failed jobs."""
+        build = ""
+        needs = "[check]"
+        assets = "      assets: false\n"
+    else:
+        what = """# Pushing a tag vX.Y.Z (or vX.Y.Z-rc.N, a prerelease) checks it, builds the release files and
+# publishes the GitHub release. To redo a failed run, re-run its failed jobs."""
+        build = cfg["release_build"]
+        needs = "[check, build]"
+        assets = ""
     return HEADER.format(ref=REF) + f"""name: Release
 
-# Pushing a tag vX.Y.Z (or vX.Y.Z-rc.N, a prerelease) checks it, builds the release files and
-# publishes the GitHub release. To redo a failed run, re-run its failed jobs.
+{what}
 run-name: Release ${{{{ github.ref_name }}}}
 
 on:
@@ -352,11 +371,11 @@ jobs:
   check:
     uses: {REPO}/release-check.yml@{REF}
 {check_with}
-{cfg['release_build']}
+{build}
   # Component release jobs (see release-component-*.yml) go here; add each to publish's needs.
 
   publish:
-    needs: [check, build]
+    needs: {needs}
     permissions:
       contents: write
     uses: {REPO}/release-publish.yml@{REF}
@@ -364,7 +383,7 @@ jobs:
       tag: ${{{{ needs.check.outputs.tag }}}}
       version: ${{{{ needs.check.outputs.version }}}}
       prerelease: ${{{{ needs.check.outputs.prerelease }}}}
-"""
+{assets}"""
 
 
 def write(name, text):
@@ -376,6 +395,8 @@ os.makedirs(OUT, exist_ok=True)
 for lang, cfg in LANGS.items():
     write(f"ci-{lang}.yml", ci(lang, cfg))
     write(f"release-{lang}.yml", release(lang, cfg))
+    if lang in LIBRARY_LANGS:
+        write(f"release-{lang}-library.yml", release(lang, cfg, library=True))
 for kind, text in CI_COMPONENTS.items():
     write(f"ci-component-{kind}.yml", "# Jobs to add to ci.yml for a component; see the header of ci-<language>.yml.\n" + text)
 for kind, text in RELEASE_COMPONENTS.items():

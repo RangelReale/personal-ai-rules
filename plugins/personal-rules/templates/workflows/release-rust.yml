@@ -28,6 +28,7 @@ jobs:
     with:
       version: ${{ needs.check.outputs.version }}
       # bins: <binary names>       # defaults to the repository name
+      # A library has no binaries: set `library: true` in the record (release-rust-library.yml).
 
   # Component release jobs (see release-component-*.yml) go here; add each to publish's needs.
 

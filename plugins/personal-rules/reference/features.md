@@ -17,6 +17,7 @@ replace every `__RULES_REF__` in a template with it (for example `v0.1.0`).
 version: 0.1.0        # personal-rules version last applied
 stage: early          # early | established
 language: rust        # the main language: android | rust | go | cpp | none
+library: false        # rust or go: the repository is a library, so a release publishes no files
 features: [release, changelog]   # any of: ci, release, changelog, dependabot, license, update-check
 release-environment: release     # environment with the signing secrets; '' = repository secrets
 custom: []            # features whose workflow the repository writes itself: ci, release
@@ -70,6 +71,8 @@ confirms.
   `custom` (see "Custom workflows"). `ci-check`: the check the protection requires, when it is
   not `CI result`. Stage: `established` if `master` has a ruleset or branch protection, else
   `early`.
+- `library`: `true` for `rust` when no crate has a binary target (no `src/main.rs`, `src/bin/` or
+  `[[bin]]`), for `go` when no package is `main`; else leave it out.
 - `release-environment`: `release` if the repository has that environment
   (`gh api repos/{owner}/{repo}/environments`), else `''`. An existing repository keeps its
   repository secrets unless the user chooses to move them (see "Release environment").
@@ -294,7 +297,9 @@ platform compiles. `/personal-rules:split-platforms` moves it, without changing 
 With `release` in `custom`, audit "Custom workflows" below instead of the first and third items.
 
 - `.github/workflows/release.yml` equals `templates/workflows/release-<language>.yml`, ref filled
-  and `__RELEASE_ENVIRONMENT__` set to the record's `release-environment`.
+  and `__RELEASE_ENVIRONMENT__` set to the record's `release-environment`. With `library: true`
+  (`rust`, `go`) it is `release-<language>-library.yml`: no build job, and the release publishes
+  only the changelog notes, since users build from the tag.
 - Version files: `rust` → `Cargo.toml`; `cpp` → `CMakeLists.txt` (or a `version-define`); `go` and
   `android` → none (the tag is the version). Components never hold a version of their own.
 - Components: each has the job of `templates/workflows/release-component-<language>.yml`
