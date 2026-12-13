@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.14.0] - 2026-12-13
+
+### Added
+
+- Every project `README.md` ends with an `## Author` section giving the author's name and email,
+  taken from `git config user.name` and `user.email`. The always-on rules say so, and the `readme`
+  item of `/personal-rules:check` reports a README without it and appends the section.
+
 ## [0.13.0] - 2026-12-11
 
 ### Added
