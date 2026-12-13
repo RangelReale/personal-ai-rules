@@ -214,3 +214,7 @@ from [CHANGELOG.md](CHANGELOG.md).
 ## License
 
 [MIT](LICENSE)
+
+## Author
+
+Rangel Reale <realerangel@gmail.com>
