@@ -84,6 +84,12 @@ No tracked file may name a local drive or folder, a LAN address, personal hardwa
 private details (code, docs, comments, test data, images). Put such facts in `CLAUDE.local.md` or
 `local/`, both gitignored. Use invented samples such as `<your projects folder>`.
 
+## README author
+
+Every project `README.md` ends with an `## Author` section naming the author and their email, taken
+from `git config user.name` and `git config user.email` (the one personal detail allowed). Add it
+when writing or changing a README that lacks it. `changelog.d/README.md` is not a project README.
+
 ## Working style
 
 - Check a change on a real target (build, tests, the app running) before calling it done, and say
