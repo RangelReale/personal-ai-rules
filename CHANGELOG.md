@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.15.0] - 2026-12-16
+
+### Added
+
+- The Android skill asks a standalone Android app (`language: android`) to commit a plain copy of
+  its launcher icon at `docs/icon.png` (512×512, or `docs/icon.svg`), so tools outside Android can
+  show it, and says how to make it from Android Studio's Image Asset wizard or the vector drawable.
+  `/personal-rules:check` reports the file when it is missing or older than the launcher icon.
+
 ## [0.14.0] - 2026-12-13
 
 ### Added
