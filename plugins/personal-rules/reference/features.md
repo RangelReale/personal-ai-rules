@@ -346,7 +346,9 @@ replacement. `differs` lines name the missing piece.
   signs only in jobs that use the record's `release-environment`; with `ci`, publishes only after
   the full CI passed on the tag (the release gate).
 - Where a reusable workflow of this repository does the same job as the project's step (the
-  changelog check, the version check), say so as a suggestion (`ℹ️`), not as `differs`.
+  changelog check, the version check, the publish job: `release-publish.yml`, with
+  `generated-notes: append` for notes that list the merged pull requests), say so as a suggestion
+  (`ℹ️`), not as `differs`.
 
 ### `changelog`
 
@@ -377,23 +379,62 @@ replacement. `differs` lines name the missing piece.
 
 The app tells its users when a newer version is out, from a manifest that each release attaches
 (`update.json`, schema in `reference/update-manifest.schema.json`; background in this repository's
-`docs/research/update-check-via-github-releases.md`). Needs `release`. Added only on request;
-there is no `add-*` command yet: add the lines below and the feature to the record's `features`.
-Leave it out of the "Not opted in" line.
+`docs/research/update-check-via-github-releases.md`). Needs `release`. Added only on request, with
+`/personal-rules:add-update-check`, which also adds the feature to the record's `features`. Leave it
+out of the "Not opted in" line.
 
+Release side:
 - `release.yml`'s `publish` job passes `update-manifest: true` (and optionally `update-assets`)
   in its `with:`; `check` counts those lines as part of the template. Without them: add them.
 - Each platform the release builds gets a key in `update.json` (`android`, `ios`,
-  `<os>[-<arch>]`, guessed from the file names). After the first release with it, read the
-  attached `update.json` (`gh release download <tag> -p update.json -O -`): a platform missing
-  from `assets`, or linked to the wrong file (an archive where an installer exists), is `differs`;
-  fix it with `update-assets` lines `<key> <glob>`.
+  `<os>[-<arch>]`, guessed from the file names). Pin one installer per platform with
+  `update-assets` lines `<key> <glob>` when a platform has several files (an installer and an
+  archive), working the globs out from the last release's files (`gh release view --json assets`).
+  After the first release with it, read the attached `update.json`
+  (`gh release download <tag> -p update.json -O -`): a platform missing from `assets`, or linked
+  to the wrong file (an archive where an installer exists), is `differs`; fix it with
+  `update-assets`.
 - With `release` in `custom`: the release attaches an `update.json` that matches the schema, to
-  the release that `releases/latest` points at.
-- The app side (a client that fetches
-  `https://github.com/<owner>/<repo>/releases/latest/download/update.json` at most once a day,
-  compares versions as semver, can be turned off, and fails silently) is not audited yet: report
-  `ℹ️` when no code reads `update.json`.
+  the release that `releases/latest` points at. Two ways, chosen with the user:
+  - the publish job moves to `release-publish.yml` (`update-manifest: true`, the release's own
+    `title:`, and `generated-notes: append` when its notes listed the merged pull requests); the
+    build jobs upload their files as artifacts named `release-*`;
+  - the project's publish job stays, and a job after it calls `update-manifest.yml` (same `tag`,
+    `version`, `prerelease`, `update-assets` inputs), which reads the files the release already
+    has and attaches `update.json` to it.
+
+App side: each app has a small client with the same behaviour in every language. Every rule below
+that the code breaks is `⚠️ update-check  differs: <rule>`; no code that reads `update.json` is
+`❌ update-check  missing: app client`.
+- **Fetch** `https://github.com/<owner>/<repo>/releases/latest/download/update.json`
+  (`releases/latest` never points at a prerelease), with a timeout and the app's name in the
+  `User-Agent`.
+- **At most once a day**: keep when the last check started (not when it succeeded, so an offline
+  app does not retry on every start) and check again 24 hours later; a clock set back counts as
+  due. A long-running app re-tests this while it runs (on each return to the foreground, or now and
+  then), not only at start.
+- **Keep the last manifest's text** and read it again at start, so a newer version found is still
+  known after a restart without another fetch; compare it with the running version every time, so
+  it is dropped once the user updates. Store only text that parses as a manifest.
+- **Compare as semver**: numbers by value, a prerelease below its release (`1.9.0-rc.1` <
+  `1.9.0`), prerelease parts as semver orders them. Ignore a manifest with `prerelease: true` or
+  an unknown `schema`. The running version is the app's own (`CARGO_PKG_VERSION`, Android's
+  `versionName`, the tag the build took), never a constant.
+- **Pick the download**: `<os>-<arch>`, then `<os>`, then the release page `url`. Rust's
+  `std::env::consts::OS`/`ARCH` and Go's `runtime.GOOS`/`GOARCH` (`darwin` read as `macos`,
+  `amd64` as `x86_64`, `arm64` as `aarch64`) give the keys.
+- **Tell the user once per version**: a notice with the version, the running version, the notes
+  as plain text (heading marks, bullet marks and code marks removed), and two actions, Download
+  (opens the download in the browser) and Later. Either one records the version as dismissed, and
+  that version is not announced again.
+- **A setting turns it off**, labelled "Check for updates" and on by default, in the app's
+  settings. While it is on, the settings also offer the newest known version's download, so a
+  dismissed notice is not the only way to it.
+- **Failures stay silent**: no dialog and no error on screen; at most a line in the app's log.
+- **iOS and store builds** (Play, App Store): off, or link to the store page; never offer an APK
+  or installer to a store build.
+- Keep the logic (due, compare, pick, notes) in the shared library where the repository has one
+  (a Rust or Go core under its apps), with unit tests; each app keeps only storage and UI.
 
 ## Stage `established`
 

@@ -140,6 +140,7 @@ it merges. `/personal-rules:merge-queue off` goes back to merging each pull requ
 | `/personal-rules:add-changelog` | `changelog.d/` fragments and the CI check of their names and content |
 | `/personal-rules:add-dependabot` | Monthly grouped GitHub Actions updates |
 | `/personal-rules:add-license` | MIT license |
+| `/personal-rules:add-update-check` | The apps tell their users when a newer version is out: each release attaches `update.json`, and each app checks it once a day (can be turned off) and shows what changed with a download link |
 
 Every command is idempotent: on an existing repository it adds what is missing and keeps the
 project's own changes.
@@ -158,7 +159,8 @@ Project callers live in [`templates/workflows`](plugins/personal-rules/templates
 | `changelog-check.yml` | Fragment names and content, and that `CHANGELOG.md` changes only in a release |
 | `release-check.yml` | Tag format, manifest version equals the tag, tag on the default branch |
 | `go-release.yml`, `rust-release.yml`, `android-release.yml`, `cpp-release.yml` | Release files, uploaded as `release-*` artifacts |
-| `release-publish.yml` | Creates the GitHub release with the changelog section as notes and attaches the files |
+| `release-publish.yml` | Creates the GitHub release with the changelog section as notes (optionally followed by the merged pull requests) and attaches the files, and `update.json` for apps that check for a new version |
+| `update-manifest.yml` | Attaches `update.json` to a release that the project's own release job published |
 
 ### Running only what a change needs
 
