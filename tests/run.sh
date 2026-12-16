@@ -256,6 +256,32 @@ expect "update.json: update-assets bad key fails" "$(UPDATE_ASSETS='Windows *.zi
 rm -rf dist
 expect "update.json: no files" "$(update) $(uj '.assets | length')" "0 0"
 
+# --- update-manifest.yml: the same Notes and Update manifest steps as release-publish.yml
+for name in "name: Notes" "name: Update manifest"; do
+  diff <(step_script "$W/release-publish.yml" "$name") <(step_script "$W/update-manifest.yml" "$name") > /dev/null
+  expect "update-manifest.yml: $name as in release-publish.yml" "$?" 0
+done
+
+# --- release-publish.yml: generated-notes, against a fake gh that records its arguments
+step_script "$W/release-publish.yml" "name: Publish" > "$tmp/publish.sh"
+mkdir -p "$tmp/p/bin" && cd "$tmp/p" || exit 1
+cat > bin/gh <<'EOF'
+#!/usr/bin/env bash
+case "$1 $2" in "release view") exit 1 ;; "release create") echo "$*" > "$GH_ARGS" ;; esac
+EOF
+chmod +x bin/gh
+publish() { # $1 generated-notes, $2 notes text; prints the exit code and the notes flags
+  printf '%s' "$2" > "$tmp/p/notes.md"; rm -f args
+  PATH="$tmp/p/bin:$PATH" GH_ARGS="$tmp/p/args" RUNNER_TEMP=$tmp/p TAG=v1.2.0 VERSION=1.2.0 \
+    PRERELEASE=false TITLE='' REPO_NAME=app GENERATED_NOTES=$1 bash "$tmp/publish.sh" > out 2>&1
+  echo "$? $(grep -o -e '--notes-file' -e '--generate-notes' args 2>/dev/null | tr '\n' ' ' | sed 's/ $//')"
+}
+expect "publish: changelog notes only" "$(publish fallback '- x')" "0 --notes-file"
+expect "publish: generated notes without a section" "$(publish fallback '')" "0 --generate-notes"
+expect "publish: append generated notes" "$(publish append '- x')" "0 --notes-file --generate-notes"
+expect "publish: append without a section" "$(publish append '')" "0 --generate-notes"
+expect "publish: bad generated-notes fails" "$(publish sometimes '- x')" "1 "
+
 # --- wait-pr.sh, against a fake gh that replays one line per poll: <state>|<all checks>|<required>
 mkdir -p "$tmp/w/bin" && cd "$tmp/w" || exit 1
 cat > bin/gh <<'EOF'
