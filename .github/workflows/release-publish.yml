@@ -2,7 +2,8 @@ name: release-publish
 
 # Publishes the GitHub release for a checked tag (see release-check.yml) and attaches the files
 # that earlier jobs of the same run uploaded as artifacts named release-*.
-# Notes: the version's section of CHANGELOG.md, else GitHub's generated notes.
+# Notes: the version's section of CHANGELOG.md, else GitHub's generated notes; with
+# generated-notes: append, the section followed by GitHub's list of merged pull requests.
 # With update-manifest, it also attaches update.json: the version, the notes and one download per
 # platform, for apps that check for a newer version (feature update-check).
 # Re-running it for an existing release replaces the attached files.
@@ -31,6 +32,12 @@ on:
         description: The changelog whose "## [X.Y.Z]" section becomes the notes
         type: string
         default: CHANGELOG.md
+      generated-notes:
+        description: >-
+          GitHub's generated notes (the merged pull requests): fallback, only when the changelog
+          has no section for the version; append, after the section too
+        type: string
+        default: fallback
       update-manifest:
         description: >-
           Attach update.json, which apps fetch from releases/latest/download/update.json to learn
@@ -197,6 +204,7 @@ jobs:
           VERSION: ${{ inputs.version }}
           PRERELEASE: ${{ inputs.prerelease }}
           TITLE: ${{ inputs.title }}
+          GENERATED_NOTES: ${{ inputs.generated-notes }}
           REPO_NAME: ${{ github.event.repository.name }}
         run: |
           set -euo pipefail
@@ -213,8 +221,14 @@ jobs:
             exit 0
           fi
           args=(--verify-tag --title "${TITLE:-$REPO_NAME $VERSION}")
+          case $GENERATED_NOTES in
+            fallback | append) ;;
+            *) echo "::error::generated-notes: fallback or append, not '$GENERATED_NOTES'"; exit 1 ;;
+          esac
           if [ -s "$RUNNER_TEMP/notes.md" ]; then
             args+=(--notes-file "$RUNNER_TEMP/notes.md")
+            # gh puts the generated notes after the file's.
+            if [ "$GENERATED_NOTES" = append ]; then args+=(--generate-notes); fi
           else
             args+=(--generate-notes)
           fi

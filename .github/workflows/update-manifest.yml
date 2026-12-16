@@ -1,0 +1,198 @@
+name: update-manifest
+
+# Attaches update.json to a release that is already published, for a release whose own job
+# publishes it (`custom: [release]`; feature update-check). release-publish.yml does the same with
+# update-manifest: true, for releases it publishes itself. The files are the release's own
+# attachments, downloaded to compute their sha256; the notes are the version's section of the
+# changelog. Call it as a job that needs the publishing job:
+#
+#   update-manifest:
+#     needs: [check, publish]
+#     permissions:
+#       contents: write
+#     uses: RangelReale/personal-ai-rules/.github/workflows/update-manifest.yml@<ref>
+#     with:
+#       tag: ${{ needs.check.outputs.tag }}
+#       version: ${{ needs.check.outputs.version }}
+#       prerelease: ${{ needs.check.outputs.prerelease }}
+#
+# The Notes and Update manifest steps are copies of release-publish.yml's; tests/run.sh fails when
+# they differ.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+      prerelease:
+        type: string
+        default: 'false'
+      changelog:
+        description: The changelog whose "## [X.Y.Z]" section becomes update.json's notes
+        type: string
+        default: CHANGELOG.md
+      update-assets:
+        description: >-
+          update.json's platforms, one "<key> <glob>" line each (for example
+          "windows-x86_64 *-setup.exe"); a glob that matches no file fails. Empty: the platform is
+          guessed from each file name
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  manifest:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Release files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          # Everything but a previous update.json and the checksums, which name no platform.
+          gh release download "$TAG" --dir dist --skip-existing
+          rm -f dist/update.json dist/SHA256SUMS.txt
+          ls -l dist
+
+      - name: Notes
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          CHANGELOG: ${{ inputs.changelog }}
+        run: |
+          set -euo pipefail
+          : > "$RUNNER_TEMP/notes.md"
+          if [ -f "$CHANGELOG" ]; then
+            awk -v v="$VERSION" '
+              /^## / { if (found) exit; if (index($0, "[" v "]")) { found = 1; next } }
+              found { print }
+            ' "$CHANGELOG" | sed -e '/./,$!d' > "$RUNNER_TEMP/notes.md"
+          fi
+          if [ -s "$RUNNER_TEMP/notes.md" ]; then
+            echo "Notes from $CHANGELOG:"; cat "$RUNNER_TEMP/notes.md"
+          else
+            echo "No $CHANGELOG section for $VERSION: GitHub generates the notes."
+          fi
+
+      - name: Update manifest
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+          VERSION: ${{ inputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          UPDATE_ASSETS: ${{ inputs.update-assets }}
+          SERVER_URL: ${{ github.server_url }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # The platform key of a release file, from its name: android, ios or <os>[-<arch>].
+          platform() {
+            local n=${1,,} os arch=
+            case $n in
+              *.sha256 | *.sha512 | *.sig | *.asc | *.minisig | *.txt | *.json) return ;;
+              *.apk) echo android; return ;;
+              *.ipa) echo ios; return ;;
+            esac
+            case $n in
+              *windows* | *win32* | *win64* | *.exe | *.msi | *.msix) os=windows ;;
+              *darwin* | *macos* | *apple* | *osx* | *.dmg | *.pkg) os=macos ;;
+              *linux* | *.appimage | *.deb | *.rpm) os=linux ;;
+              *) return ;;
+            esac
+            case $n in
+              *x86_64* | *x86-64* | *amd64* | *x64* | *win64*) arch=x86_64 ;;
+              *aarch64* | *arm64*) arch=aarch64 ;;
+              *universal*) arch=universal ;;
+              *i686* | *i386* | *x86* | *win32*) arch=x86 ;;
+            esac
+            echo "$os${arch:+-$arch}"
+          }
+          # Which file a platform links when it has several: installers before archives.
+          rank() {
+            case ${1,,} in
+              *.exe) echo 1 ;; *.msi) echo 2 ;; *.msix) echo 3 ;; *.dmg) echo 4 ;; *.pkg) echo 5 ;;
+              *.appimage) echo 6 ;; *.deb) echo 7 ;; *.rpm) echo 8 ;; *) echo 9 ;;
+            esac
+          }
+
+          names=()
+          if [ -d dist ]; then
+            for f in dist/*; do [ -f "$f" ] && names+=("${f#dist/}"); done
+          fi
+          declare -A file=()
+          UPDATE_ASSETS=${UPDATE_ASSETS:-}
+          if [ -n "${UPDATE_ASSETS//[[:space:]]/}" ]; then
+            while read -r key glob; do
+              [ -n "$key" ] || continue
+              if ! [[ $key =~ ^[a-z0-9]+(-[a-z0-9_]+)*$ ]] || [ -z "$glob" ]; then
+                echo "::error::update-assets: write each line as '<key> <glob>', key in lower case: '$key $glob'"
+                exit 1
+              fi
+              match=
+              for n in "${names[@]}"; do
+                # shellcheck disable=SC2053 # $glob is a pattern
+                if [[ $n == $glob ]]; then match=$n; break; fi
+              done
+              if [ -z "$match" ]; then
+                echo "::error::update-assets: no release file matches '$glob' ($key)"
+                exit 1
+              fi
+              file[$key]=$match
+            done <<< "$UPDATE_ASSETS"
+          else
+            for n in "${names[@]}"; do
+              key=$(platform "$n")
+              [ -n "$key" ] || continue
+              old=${file[$key]:-}
+              if [ -z "$old" ]; then
+                file[$key]=$n
+                continue
+              fi
+              if [ "$(rank "$n")" -lt "$(rank "$old")" ]; then file[$key]=$n; fi
+              echo "::warning::update.json: $key has $old and $n; links ${file[$key]} (set update-assets to choose)"
+            done
+          fi
+
+          base="$SERVER_URL/$GH_REPO/releases/download/$TAG"
+          assets='{}'
+          for key in "${!file[@]}"; do
+            n=${file[$key]}
+            assets=$(jq -c --arg k "$key" --arg n "$n" --arg base "$base" \
+              --arg sha "$(sha256sum "dist/$n" | cut -d' ' -f1)" \
+              --argjson size "$(wc -c < "dist/$n" | tr -d ' ')" \
+              '. + {($k): {name: $n, url: ($base + "/" + ($n | @uri)), sha256: $sha, size: $size}}' \
+              <<< "$assets")
+          done
+          notes=
+          if [ -f "$RUNNER_TEMP/notes.md" ]; then notes=$(cat "$RUNNER_TEMP/notes.md"); fi
+          prerelease=false
+          if [ "$PRERELEASE" = true ]; then prerelease=true; fi
+          jq -n --arg version "$VERSION" --arg tag "$TAG" --argjson prerelease "$prerelease" \
+            --arg published "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg notes "$notes" \
+            --arg url "$SERVER_URL/$GH_REPO/releases/tag/$TAG" --argjson assets "$assets" \
+            '{schema: 1, version: $version, tag: $tag, published: $published,
+              prerelease: $prerelease, notes: $notes, url: $url,
+              assets: ($assets | to_entries | sort_by(.key) | from_entries)}' \
+            > "$RUNNER_TEMP/update.json"
+          cat "$RUNNER_TEMP/update.json"
+
+      - name: Attach
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "$TAG" "$RUNNER_TEMP/update.json" --clobber
