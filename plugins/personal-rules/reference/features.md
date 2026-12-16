@@ -106,7 +106,12 @@ code. For a component, check inside its `path`.
 
 - `android`: `gradle/libs.versions.toml`; `gradlew` executable in git (`git ls-files -s gradlew`
   shows `100755`); no hard-coded `versionName`/`versionCode` (they come from `-PappVersion`).
-  As a component with `native`: the generated `jniLibs/` is gitignored, and a Taskfile task builds
+  As the main language: `docs/icon.png` (or `docs/icon.svg`) exists, square and at least 256 px,
+  and no commit touched the launcher icon after it (`git log -1 --format=%ct` of
+  `app/src/main/res/mipmap-*/ic_launcher*`, `app/src/main/res/drawable*/ic_launcher*` and
+  `app/src/main/ic_launcher-playstore.png` is not newer than that of `docs/icon.*`); otherwise
+  `missing` or `differs: icon file older than the launcher icon`, fixed as the skill's "Icon file"
+  says. As a component with `native`: the generated `jniLibs/` is gitignored, and a Taskfile task builds
   the native library and the APK in one go.
 - `ios` (component only): one command that builds it without signing (a `build.sh` in its `path`
   or a Taskfile task; the CI job runs it); generated Xcode projects (`project.yml` with XcodeGen)

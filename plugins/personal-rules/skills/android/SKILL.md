@@ -24,6 +24,29 @@ section adds to them.
   `*.bat` CRLF rules in `.gitattributes`.
 - `.gitignore`: `.gradle/ build/ local.properties .idea/ *.iml .kotlin/ captures/`.
 
+## Icon file (standalone apps)
+
+A launcher icon made only of XML (an `<adaptive-icon>` with a vector foreground) is an image no
+tool outside Android can show: folder lists, file managers and a README `<img>` find nothing. A
+standalone app (`language: android`) therefore commits a plain copy of it.
+
+- Path: **`docs/icon.png`**, a square PNG of 512×512 px (at least 256). `docs/` is outside the app
+  sources, so the copy never ships in the APK, and CI treats `docs/` as documentation, so updating
+  it starts no build. PNG because every tool reads it; `docs/icon.svg` instead only when the icon
+  is converted by hand and nothing can render it to PNG. Never both.
+- Keep it in step: regenerate it in the same change that edits the launcher icon
+  (`res/mipmap-*/ic_launcher*`, the drawables they name, `ic_launcher-playstore.png`).
+- Make it the simplest way that works:
+  - Android Studio's **Image Asset** wizard (New > Image Asset, Launcher Icons) writes
+    `app/src/main/ic_launcher-playstore.png`, 512×512, beside the mipmaps: copy it to
+    `docs/icon.png`. Rerun the wizard after changing the icon so it stays current.
+  - Without the wizard, convert the XML to SVG: `viewBox` is the vector's viewport cropped to the
+    middle two thirds (the part launchers show: `18 18 72 72` for a 108×108 viewport), a `<rect>`
+    of the background colour first, then each `<path android:pathData android:fillColor>` as
+    `<path d fill>` and each `<group>` transform as `<g transform>`. Render it to 512×512
+    (`rsvg-convert -w 512 -h 512`, Inkscape or ImageMagick), and look at the result.
+- An Android component gets no icon file: the main language's project already has its own.
+
 ## Code
 
 - User-visible text lives in `res/values/strings.xml`; keep every translation (`values-pt-rBR`,
