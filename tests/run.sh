@@ -404,6 +404,40 @@ expect "wait-merged: all skips drafts and this branch" \
   "$(BRANCH=mine wait_merged all 1 5=MERGED $'9=OPEN\nMERGED') $(grep -c '^waiting for: 5,9$' out) $(grep -c '^skipped drafts: 8$' out)" "0 1 1"
 expect "wait-merged: all with none open" "$(OPEN_PRS="$tmp/wm/none.json" wait_merged all 1)" 0
 
+# --- templates/workflows/queue-cleanup.yml: cancels only queue runs whose branch is gone
+step_script "$root/plugins/personal-rules/templates/workflows/queue-cleanup.yml" "name: Cancel abandoned runs" > "$tmp/qc.sh"
+mkdir -p "$tmp/qc/bin" && cat > "$tmp/qc/bin/gh" <<'SH'
+#!/usr/bin/env bash
+# Serves $RUNS and $REFS, or fails when they say FAIL, and logs the runs to cancel.
+args="$*" jqf=""
+while [ $# -gt 0 ]; do [ "$1" = --jq ] && jqf=$2; shift; done
+case "$args" in
+  *POST*) id=${args%/cancel*}; id=${id##*/}; echo "$id" >> "$LOG"; [ "$id" != "${REFUSE:-}" ] ;;
+  *matching-refs*) [ "$REFS" = FAIL ] && exit 1; jq -r "$jqf" <<< "$REFS" | tr -d '\r' ;;
+  *actions/runs*) [ "$RUNS" = FAIL ] && exit 1; jq -r "$jqf" <<< "$RUNS" | tr -d '\r' ;;
+esac
+SH
+chmod +x "$tmp/qc/bin/gh"
+q=gh-readonly-queue/master
+export RUNS='{"workflow_runs":[{"id":1,"status":"in_progress","head_branch":"'$q'/pr-1-aa"},
+{"id":2,"status":"queued","head_branch":"'$q'/pr-2-old"},{"id":3,"status":"completed","head_branch":"'$q'/pr-3-gone"},
+{"id":4,"status":"in_progress","head_branch":"'$q'/pr-2-new"},{"id":5,"status":"in_progress","head_branch":"feature"}]}'
+export REFS='[{"ref":"refs/heads/'$q'/pr-1-aa"},{"ref":"refs/heads/'$q'/pr-2-new"}]'
+cleanup() { # prints the exit code and the cancelled runs; never reaches the real gh
+  : > "$tmp/qc/log"
+  (PATH="$tmp/qc/bin:$PATH"; [ "$(command -v gh)" = "$tmp/qc/bin/gh" ] || exit 99
+    GH_REPO=o/r LOG="$tmp/qc/log" PASSES=${PASSES:-1} PAUSE=0 bash "$tmp/qc.sh" > "$tmp/qc/out" 2>&1)
+  echo "$? $(xargs < "$tmp/qc/log")"
+}
+expect "queue-cleanup: only the run without a branch" "$(cleanup)" "0 2"
+expect "queue-cleanup: a run that ended meanwhile" "$(REFUSE=2 cleanup)" "0 2"
+expect "queue-cleanup: no queue branches left" "$(REFS='[]' cleanup)" "0 1 2 4"
+expect "queue-cleanup: no runs" "$(RUNS='{"workflow_runs":[]}' cleanup)" "0 "
+expect "queue-cleanup: branches cannot be read" "$(REFS=FAIL cleanup)" "1 "
+expect "queue-cleanup: runs cannot be read" "$(RUNS=FAIL cleanup)" "1 "
+expect "queue-cleanup: every pass looks again" "$(PASSES=2 cleanup)" "0 2 2"
+unset RUNS REFS
+
 # --- the always-on rules fit the SessionStart context limit, and plugin manifests stay in sync
 cd "$root" || exit 1
 size=$(wc -c < plugins/personal-rules/rules/AGENTS.md)

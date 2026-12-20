@@ -19,13 +19,15 @@ The argument is `on` or `off`; without one, say which state the record holds and
    (`gh api repos/{owner}/{repo} --jq .permissions.admin`); without them, stop and say so.
 3. **`on`**: in a worktree, make sure the CI workflow runs on `merge_group` (the templates have the
    trigger; a `custom` CI gets the line added to its `on:` block), set `merge-queue: true` in the
-   record, commit (`ci: turn on the merge queue`) and merge it with `/personal-rules:mmp`, the
+   record, copy [templates/workflows/queue-cleanup.yml](../../templates/workflows/queue-cleanup.yml)
+   to `.github/workflows/`, which cancels the runs the queue abandons, commit
+   (`ci: turn on the merge queue`) and merge it with `/personal-rules:mmp`, the
    usual way, while the ruleset has no queue yet. Without the trigger, the queue waits for a
    `CI result` that never comes. The queue's runs test every platform (reference, "Tiered CI"): that
    needs `changes.yml` pinned at v0.10.0 or newer, so raise an older ref here, and a `custom` CI
    must run its full tier on `merge_group`.
    **`off`**: do step 4 first, so nothing waits in a queue that is about to go; then, in a worktree,
-   set `merge-queue: false`, commit (`ci: turn off the merge queue`) and merge with
+   set `merge-queue: false`, delete `.github/workflows/queue-cleanup.yml`, commit (`ci: turn off the merge queue`) and merge with
    `/personal-rules:mmp`. Leave the `merge_group` trigger: it costs nothing without a queue.
 4. Read the ruleset named `master` (`gh api repos/{owner}/{repo}/rulesets`, then
    `gh api repos/{owner}/{repo}/rulesets/<id>`). Build the new rules from it:
