@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.20.0] - 2026-12-20
+
+### Changed
+
+- `cpp-ci.yml` drops from its ccache cache what a successful build did not use, so saved caches no longer
+  grow with every push to master.
+
 ## [0.19.0] - 2026-12-20
 
 ### Added
