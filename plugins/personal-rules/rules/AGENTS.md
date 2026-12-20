@@ -54,6 +54,10 @@ opening a pull request, compare your files with those of the open ones
 - Overlap with several that are not stacked on each other, or two designs of the same thing: wait
   for them (`/personal-rules:mmp after <N>`) or ask.
 
+**One session queues.** When another session coordinates the open pull requests
+(`/personal-rules:coordinate-prs`), open yours, send it the number and head commit, and do not merge
+or queue unless the user says so.
+
 When the user asks to "mmp" (merge and push), load the `personal-rules:mmp` skill: it does the
 whole run for either stage, from commit to cleanup.
 
