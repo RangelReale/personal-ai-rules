@@ -11,7 +11,9 @@ on:
           JSON list of {os, preset, setup}: the runner, the CMake configure/build/test preset, and
           the command that downloads Qt into .qt/ (or $QT_ROOT). The full matrix. An entry may add
           `cache`, the name its ccache cache goes by instead of `os`, so that a larger runner
-          shares the cache of the standard one.
+          shares the cache of the standard one. GitHub finds it only if both keep the repository
+          in the same folder: Linux does, but Windows has it on C: on a larger runner and on D: on
+          the standard one.
         type: string
         default: >-
           [
