@@ -12,6 +12,7 @@ Outputs:
                                                iOS port or another platform's port inside a Rust
                                                or Go repository)
   release-job-ci.yml                           job to add to release.yml when the repository has CI
+  queue-cleanup.yml                            a whole workflow, for repositories with a merge queue
 Placeholders: __RULES_REF__ (v<plugin version>), __RELEASE_ENVIRONMENT__ (release-environment of
 the record, possibly empty); in component jobs __NAME__, __PATH__ (its first path), __NATIVE__,
 __BUILD__ (the `build` command of an `other` component).
@@ -386,6 +387,57 @@ jobs:
 {assets}"""
 
 
+QUEUE_CLEANUP = r'''name: Queue cleanup
+
+# Cancels the merge queue's abandoned runs. When a pull request fails in the queue, GitHub tests the
+# ones behind it again on new branches and deletes the old branches, but lets their runs go on.
+# Those new branches are what starts this workflow: GitHub has no event for a deleted one.
+on:
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: queue-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cancel:
+    name: Cancel abandoned runs
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PASSES: 3  # the old branches may go a moment after the new ones come
+          PAUSE: 15
+        run: |
+          set -euo pipefail
+          for ((pass = 1; pass <= PASSES; pass++)); do
+            if [ "$pass" -gt 1 ]; then sleep "$PAUSE"; fi
+            # The runs first: a run listed here had its branch before the branches are listed.
+            runs=$(gh api "repos/$GH_REPO/actions/runs?event=merge_group&per_page=100" \
+              --jq '.workflow_runs[] | select(.status != "completed") | "\(.id) \(.head_branch)"')
+            branches=$(gh api --paginate "repos/$GH_REPO/git/matching-refs/heads/gh-readonly-queue/" \
+              --jq '.[].ref | ltrimstr("refs/heads/")')
+            while read -r id branch; do
+              case "$branch" in gh-readonly-queue/*) ;; *) continue ;; esac
+              if grep -qxF -- "$branch" <<< "$branches"; then continue; fi
+              # It may have ended meanwhile, which is as good.
+              if gh api --silent -X POST "repos/$GH_REPO/actions/runs/$id/cancel"; then
+                echo "cancelled $id ($branch)"
+              else
+                echo "not cancelled: $id ($branch)"
+              fi
+            done <<< "$runs"
+          done
+'''
+
+
 def write(name, text):
     with open(os.path.join(OUT, name), "w", newline="\n") as f:
         f.write(text.replace("\n\n\n", "\n\n"))
@@ -402,4 +454,5 @@ for kind, text in CI_COMPONENTS.items():
 for kind, text in RELEASE_COMPONENTS.items():
     write(f"release-component-{kind}.yml", "# Jobs to add to release.yml for a component.\n" + text)
 write("release-job-ci.yml", "# Job to add to release.yml when the repository has CI.\n" + RELEASE_CI)
+write("queue-cleanup.yml", QUEUE_CLEANUP)
 print("written")

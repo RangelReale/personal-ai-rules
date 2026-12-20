@@ -464,7 +464,9 @@ switches it and sets `merge-queue` in the record (default `false`).
   and `strict_required_status_checks_policy` is `false`. The CI workflow runs on `merge_group` (the
   templates do; a `custom` CI needs the trigger), with every platform: the queue closes the gap that
   tiered CI leaves.
-- `merge-queue: false`, or no key: no `merge_queue` rule, and `strict_required_status_checks_policy`
+  `.github/workflows/queue-cleanup.yml` equals `templates/workflows/queue-cleanup.yml`: after a
+  failure GitHub lets the old runs of the entries behind it go on, and this cancels them.
+- `merge-queue: false`, or no key: no `queue-cleanup.yml`, no `merge_queue` rule, and `strict_required_status_checks_policy`
   is `true`.
 - A ruleset that disagrees with the record is `differs`; fix it with `/personal-rules:merge-queue`.
 
