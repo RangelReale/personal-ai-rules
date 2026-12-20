@@ -153,6 +153,8 @@ for w in go-ci rust-ci cpp-ci; do
   expect "$w: a platform outside the full matrix" "$(add "[$L]" "[$L]" '["windows"]')" "matrix=[$L]"
   E='{"os":"windows-2025","preset":"w"}' Q='{"os":"ubuntu-26.04","preset":"l"}'
   expect "$w: matrix entries" "$(add "[$E]" "[$Q]" '["windows"]')" "matrix=[$Q,$E]"
+  E='{"os":"windows-8core","cache":"windows-2025","preset":"w"}'
+  expect "$w: a larger runner keeps its other fields" "$(add "[$E]" "[$Q]" '["windows"]')" "matrix=[$Q,$E]"
 done
 echo doc >> README.md && git add -A && git commit -qm pushdoc
 expect "docs push to master: no build" "$(EVENT=push BEFORE=$base GITHUB_REF=refs/heads/master OUT='kind\|full' classify)" 'docs false'
