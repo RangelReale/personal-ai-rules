@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.17.0] - 2026-12-20
+
+### Added
+
+- The always-on rules say when to stack a pull request on an open one: only when the two change the
+  same files. `/personal-rules:mmp` merges a stacked one only after the one below it.
+- With the merge queue, a repository may leave the quick tier empty, so pull requests build only the
+  platforms whose own code changed. `reference/features.md` has the edits, and `check` accepts them.
+
+### Changed
+
+- The merge queue tests up to three pull requests at once instead of one. `/personal-rules:check`
+  reports a repository whose ruleset still builds one; `/personal-rules:merge-queue on` updates it.
+
 ## [0.16.0] - 2026-12-16
 
 ### Added
