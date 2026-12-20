@@ -170,6 +170,19 @@ expect "cpp-ci: a number of tests" "$(testjobs 4 16)" "CTEST_PARALLEL_LEVEL=4"
 expect "cpp-ci: a test on each core" "$(testjobs cores 8)" "CTEST_PARALLEL_LEVEL=8"
 expect "cpp-ci: at least 4 tests" "$(testjobs cores 2)" "CTEST_PARALLEL_LEVEL=4"
 
+# --- cpp-ci.yml: objects that the build did not use leave the ccache cache
+step_script "$W/cpp-ci.yml" "name: Drop what the build did not use" > "$tmp/drop.sh"
+mkdir "$tmp/drop"
+drop() { # $1 how ccache ends; prints what it was told and the step's own exit code
+  printf '#!/bin/sh\necho "ccache $*"\nexit %s\n' "$1" > "$tmp/drop/ccache"
+  printf '#!/bin/sh\necho 1090\n' > "$tmp/drop/date"
+  chmod +x "$tmp/drop/ccache" "$tmp/drop/date"
+  PATH="$tmp/drop:$PATH" BUILD_STARTED=1000 bash -e "$tmp/drop.sh" | head -2 | tr -d '\r' | tr '\n' ' '
+}
+expect "cpp-ci: drops what is older than the build" "$(drop 0)" "ccache --evict-older-than 91s ccache -s "
+expect "cpp-ci: a clean-up that fails only warns" "$(drop 1)" \
+  "ccache --evict-older-than 91s ::warning::ccache kept its old objects "
+
 # --- changelog-check.yml: fragments and CHANGELOG.md on a pull request
 step_script "$W/changelog-check.yml" "name: Fragments" > "$tmp/clcheck.sh"
 mkdir "$tmp/k" && cd "$tmp/k" || exit 1
