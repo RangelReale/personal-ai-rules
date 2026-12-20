@@ -109,7 +109,10 @@ on a failure: never merge a red branch.
    - exit 2: still running after the time limit; run it again.
    - exit 3: the pull request was merged or closed meanwhile; check which, and clean up only if
      it was merged.
-4. `gh pr merge <n> --merge` (a merge commit; never squash or rebase; no `--delete-branch`, which
+4. **Stacked on an open pull request** (the body starts with `Stacked on`): merging this one merges
+   that one too. Go on only when it is merged or, with the merge queue, already in the queue; else
+   stop and say which one it waits for.
+   `gh pr merge <n> --merge` (a merge commit; never squash or rebase; no `--delete-branch`, which
    fails from a worktree). Confirm with `gh pr view <n> --json state,headRefOid,mergeCommit` that
    the state is `MERGED`.
    **With `merge-queue: true` in the record**, that command adds the pull request to the merge queue

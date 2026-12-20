@@ -149,6 +149,7 @@ for w in go-ci rust-ci cpp-ci; do
   L='"ubuntu-26.04"' N='"windows-2025"' M='"macos-26"'
   expect "$w: quick plus windows" "$(add "[$L,$N,$M]" "[$L]" '["windows"]')" "matrix=[$L,$N]"
   expect "$w: linux is already there, ios is no runner" "$(add "[$L,$N,$M]" "[$L]" '["linux","ios","macos"]')" "matrix=[$L,$M]"
+  expect "$w: an empty quick tier" "$(add "[$L,$N,$M]" "[]" '["linux","macos"]')" "matrix=[$L,$M]"
   expect "$w: a platform outside the full matrix" "$(add "[$L]" "[$L]" '["windows"]')" "matrix=[$L]"
   E='{"os":"windows-2025","preset":"w"}' Q='{"os":"ubuntu-26.04","preset":"l"}'
   expect "$w: matrix entries" "$(add "[$E]" "[$Q]" '["windows"]')" "matrix=[$Q,$E]"

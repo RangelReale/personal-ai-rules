@@ -43,6 +43,17 @@ Read `.github/personal-rules.yml`. Its `stage` decides how work reaches `master`
 - No file: follow the repository's `CLAUDE.md`/`AGENTS.md`; if it says nothing, ask before merging,
   and suggest `/personal-rules:check`.
 
+**Stack only on an overlap.** In an established repository, before the first edit and again before
+opening a pull request, compare your files with those of the open ones
+(`gh pr list --json number,headRefName,files`; `files` stops at 100).
+- No overlap: branch from `master`, as always.
+- Overlap with one: `git merge origin/<its branch>` into your worktree, keep `master` as the base of
+  your pull request, and start its body with `Stacked on <link>`. Merge that branch again when it
+  changes. Merging yours merges it too, so merge or queue yours only once it is merged or ahead in
+  the queue. If it is closed unmerged, stop and ask.
+- Overlap with several that are not stacked on each other, or two designs of the same thing: wait
+  for them (`/personal-rules:mmp after <N>`) or ask.
+
 When the user asks to "mmp" (merge and push), load the `personal-rules:mmp` skill: it does the
 whole run for either stage, from commit to cleanup.
 
