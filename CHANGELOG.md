@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.19.0] - 2026-12-20
+
+### Added
+
+- An entry of `cpp-ci.yml`'s `matrix` may name its ccache cache with `cache`, so that a larger Linux
+  runner shares the cache that the standard one saves. On Windows the two cannot share one, as they
+  keep the repository on different drives.
+- `cpp-ci.yml` takes `test-jobs`, how many tests run at once: a number, or `cores` for one on each core
+  of the runner and at least 4. The default stays 4.
+
 ## [0.18.0] - 2026-12-20
 
 ### Added
