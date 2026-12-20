@@ -9,6 +9,7 @@ fails=0
 pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1: $2"; fails=$((fails + 1)); }
 expect() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "got '$2', want '$3'"; fi; }
+joined_lines() { paste -sd' ' - ; }
 
 # The body of the `run: |` block of the step whose line matches $2, in workflow $1.
 step_script() {
@@ -429,6 +430,95 @@ export OPEN_PRS="$tmp/wm/prs.json"
 expect "wait-merged: all skips drafts and this branch" \
   "$(BRANCH=mine wait_merged all 1 5=MERGED $'9=OPEN\nMERGED') $(grep -c '^waiting for: 5,9$' out) $(grep -c '^skipped drafts: 8$' out)" "0 1 1"
 expect "wait-merged: all with none open" "$(OPEN_PRS="$tmp/wm/none.json" wait_merged all 1)" 0
+
+# --- pr-overview.sh, on a real repository whose origin holds the pull requests, and a fake gh
+(
+  mkdir -p "$tmp/po/bin" && cd "$tmp/po" && git init -q --bare -b master origin.git &&
+    git clone -q origin.git work 2>/dev/null && cd work && git config user.name t && git config user.email t@t
+  printf '1\n2\n3\n4\n5\n6\n7\n8\n9\n' > list.txt && echo a > a.txt && git add . && git commit -qm base &&
+    git branch -M master && git push -q origin master
+  pull() { # $1 number, $2 the commit to start from, $3 a command that makes the change
+    git checkout -q --detach "$2" && eval "$3" && git add . && git commit -qm "pr $1" &&
+      git push -q origin "HEAD:refs/pull/$1/head" && git tag "pr$1"
+  }
+  pull 1 master 'sed -i s/^1$/one/ list.txt'
+  pull 2 master 'sed -i s/^9$/nine/ list.txt'
+  pull 3 master 'sed -i s/^1$/uno/ list.txt'
+  pull 4 pr2 'echo b > b.txt'
+  git branch -q feature pr1 && git checkout -q master
+) > "$tmp/po.log" 2>&1
+cat > "$tmp/po/bin/gh" <<'GH'
+#!/usr/bin/env bash
+args="$*" jqf=""
+while [ $# -gt 0 ]; do [ "$1" = --jq ] && jqf=$2; shift; done
+case "$args" in
+  "repo view"*) echo master ;;
+  "pr list"*) [ "$PRS" = FAIL ] && { echo "not signed in"; exit 1; }; echo "$PRS" ;;
+  "run list"*) jq -r "$jqf" <<< '[{"conclusion":"success","headSha":"1234567890"}]' ;;
+  "api graphql"*) jq -r "$jqf" <<< "$QUEUE" ;;
+esac
+GH
+chmod +x "$tmp/po/bin/gh"
+cd "$tmp/po/work" || exit 1
+pr() { # $1 number, $2 branch, $3 draft, $4 checks
+  jq -nc --argjson n "$1" --arg b "$2" --argjson d "$3" --argjson c "$4" --arg h "$(git rev-parse "pr$1")" \
+    '{number: $n, title: "t\($n)", headRefName: $b, headRefOid: $h, isDraft: $d, mergeStateStatus: "CLEAN",
+      autoMergeRequest: null, statusCheckRollup: $c}'
+}
+passed='[{"name":"CI","startedAt":"1","conclusion":"CANCELLED"},{"name":"CI","startedAt":"2","conclusion":"SUCCESS"}]'
+PRS=$( { pr 4 d false '[{"name":"CI","startedAt":"1","conclusion":""}]'; pr 3 c true '[{"name":"CI","conclusion":"FAILURE"}]'
+  pr 2 b false '[]'; pr 1 feature false "$passed"; } | jq -sc .)
+export PRS QUEUE='{"data":{"repository":{"mergeQueue":{"entries":{"nodes":[{"state":"QUEUED","pullRequest":{"number":2}}]}}}}}'
+overview() { PATH="$tmp/po/bin:$PATH" bash "$root/plugins/personal-rules/scripts/pr-overview.sh" "$@" 2>&1; echo "exit $?"; }
+before=$(git for-each-ref; git status --short)
+out=$(overview)
+has() { if grep -qE "$2" <<< "$out"; then pass "pr-overview: $1"; else fail "pr-overview: $1" "no '$2' in: $out"; fi; }
+has "the queue" '^queue: #2 QUEUED$'
+has "only a check's newest result counts" '^#1 [0-9a-f]{7} checks=passed state=CLEAN files=1 worktree=none branch=feature: t1$'
+has "no checks" '^#2 .*checks=none'
+has "a draft that failed" '^#3 .*checks=failed .*draft '
+has "a check that runs" '^#4 .*checks=pending .*files=2'
+has "two that conflict" '^conflict: #1 #3: list.txt$'
+has "two that overlap and merge" '^overlap: #1 #2: list.txt$'
+has "a stacked one" '^stacked: #4 holds #2$'
+has "ends well" '^exit 0$'
+expect "pr-overview: order, all clean" "$(overview order '#1,#2,#4' | cut -d' ' -f1,2 | joined_lines)" "ok #1 ok #2 ok #4 exit 0"
+expect "pr-overview: order, a stacked one first brings the other" \
+  "$(overview order 4,2 | grep -c '^ok #2 .*already in the ones before it$')" 1
+expect "pr-overview: order leaves out the one that conflicts" \
+  "$(overview order 1,3,2 | cut -d' ' -f1,2 | joined_lines)" "ok #1 conflict #3 ok #2 exit 1"
+expect "pr-overview: order with one that is not open" "$(overview order 9 | tail -1)" "exit 3"
+expect "pr-overview: changes no branch and no file" "$(git for-each-ref; git status --short)" "$before"
+git commit -q --allow-empty -m moved && sed -i 's/^1$/eins/' list.txt && git commit -qam moved && git push -q origin master
+out=$(overview)
+has "one that conflicts with the base" '^conflict: #1 master: list.txt$'
+QUEUE='{"data":{"repository":{"mergeQueue":null}}}'
+expect "pr-overview: no merge queue" "$(overview | grep '^queue')" "queue: none"
+expect "pr-overview: none open" "$(PRS='[]' overview | tail -2 | joined_lines)" "no open pull requests exit 0"
+expect "pr-overview: cannot read" "$(PRS=FAIL overview | tail -1)" "exit 3"
+unset PRS QUEUE
+
+# --- run-report.sh: a test that passed on its second try shows, though the run is green
+mkdir -p "$tmp/rr/bin" && cat > "$tmp/rr/bin/gh" <<'GH'
+#!/usr/bin/env bash
+case "$*" in
+  "run list"*) [ -n "${NONE:-}" ] || echo 77 ;;
+  "run view 77"*) echo '{"status":"completed","conclusion":"success","headBranch":"q/pr-5-a","url":"u"}' ;;
+  "run view"*) echo "no such run"; exit 1 ;;
+  *runs/77/jobs*) echo '{"jobs":[{"id":1,"name":"win","conclusion":"success","labels":["w"],"created_at":"2026-01-01T00:00:00Z","started_at":"2026-01-01T00:00:05Z","completed_at":"2026-01-01T00:01:05Z"},
+    {"id":2,"name":"left out","conclusion":"skipped","labels":[]}]}' ;;
+  *allow-escape*) echo "unknown flag" >&2; exit 1 ;;
+  *jobs/1/logs*) printf '2026-01-01T00:00:09.1Z 1/2 Test #1: good ......   Passed  0.1 sec\r\n2026-01-01T00:00:10.1Z \033[31m2/2 Test #2: bad ......***Failed  9.0 sec\033[0m\r\n' ;;
+esac
+GH
+chmod +x "$tmp/rr/bin/gh"
+report() { PATH="$tmp/rr/bin:$PATH" bash "$root/plugins/personal-rules/scripts/run-report.sh" "$@" 2>&1; echo "exit $?"; }
+out=$(report pr 5)
+expect "run-report: the job's times" "$(grep '^job' <<< "$out")" "job: success waited 5s ran 60s on w: win"
+expect "run-report: the test that needed a second try" "$(grep '^retried' <<< "$out")" \
+  "retried in win: 2/2 Test #2: bad ......***Failed  9.0 sec"
+expect "run-report: no queue run" "$(NONE=1 report pr 6 | tail -1)" "exit 3"
+expect "run-report: cannot read" "$(report 78 | tail -1)" "exit 3"
 
 # --- templates/workflows/queue-cleanup.yml: cancels only queue runs whose branch is gone
 step_script "$root/plugins/personal-rules/templates/workflows/queue-cleanup.yml" "name: Cancel abandoned runs" > "$tmp/qc.sh"

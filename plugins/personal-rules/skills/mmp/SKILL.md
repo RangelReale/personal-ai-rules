@@ -112,6 +112,9 @@ on a failure: never merge a red branch.
 4. **Stacked on an open pull request** (the body starts with `Stacked on`): merging this one merges
    that one too. Go on only when it is merged or, with the merge queue, already in the queue; else
    stop and say which one it waits for.
+   **Another session coordinates the merges** (`/personal-rules:coordinate-prs`; its message here said
+   so): unless the user says to merge anyway, do not merge or queue. Send it the number and the head
+   commit, push nothing more, and clean up (step 5) when it is merged.
    `gh pr merge <n> --merge` (a merge commit; never squash or rebase; no `--delete-branch`, which
    fails from a worktree). Confirm with `gh pr view <n> --json state,headRefOid,mergeCommit` that
    the state is `MERGED`.
