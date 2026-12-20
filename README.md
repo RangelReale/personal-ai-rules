@@ -183,6 +183,7 @@ CI speed is the point of `changes.yml`; every caller gates its jobs on it:
   changes that can break one platform (workflows, toolchain pins, lockfiles, `CMakePresets.json`).
   To test everything: the label `ci:full` for one pull request, `/personal-rules:ci-mode full` for all.
 - **Caches** are written only from master (Rust, C++ ccache), so pull requests don't evict them.
+  The C++ one holds only what the last build used.
 
 `/personal-rules:add-ci` and `/personal-rules:check` survey the tree and propose the path rules
 for each repository.

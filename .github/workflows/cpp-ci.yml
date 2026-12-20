@@ -142,10 +142,22 @@ jobs:
           if [ "$CCACHE" != false ]; then
             args+=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
           fi
+          echo "BUILD_STARTED=$(date +%s)" >> "$GITHUB_ENV"
           cmake "${args[@]}"
 
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}
+
+      # Otherwise each saved cache also holds the objects of every older one, up to its limit. Not the
+      # action's evict-old-files: that also runs after a build that failed, and would drop the objects
+      # that the build had not come to yet.
+      - name: Drop what the build did not use from ccache
+        if: inputs.ccache != 'false'
+        shell: bash
+        run: |
+          age=$(($(date +%s) - BUILD_STARTED + 1))
+          ccache --evict-older-than "${age}s" || echo "::warning::ccache kept its old objects"
+          ccache -s
 
       - name: Tests at once
         shell: bash
