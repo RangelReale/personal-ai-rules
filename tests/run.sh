@@ -153,9 +153,22 @@ for w in go-ci rust-ci cpp-ci; do
   expect "$w: a platform outside the full matrix" "$(add "[$L]" "[$L]" '["windows"]')" "matrix=[$L]"
   E='{"os":"windows-2025","preset":"w"}' Q='{"os":"ubuntu-26.04","preset":"l"}'
   expect "$w: matrix entries" "$(add "[$E]" "[$Q]" '["windows"]')" "matrix=[$Q,$E]"
+  E='{"os":"windows-8core","cache":"windows-2025","preset":"w"}'
+  expect "$w: a larger runner keeps its other fields" "$(add "[$E]" "[$Q]" '["windows"]')" "matrix=[$Q,$E]"
 done
 echo doc >> README.md && git add -A && git commit -qm pushdoc
 expect "docs push to master: no build" "$(EVENT=push BEFORE=$base GITHUB_REF=refs/heads/master OUT='kind\|full' classify)" 'docs false'
+
+# --- cpp-ci.yml: how many tests run at once
+step_script "$W/cpp-ci.yml" "name: Tests at once" > "$tmp/testjobs.sh"
+mkdir "$tmp/cores"
+testjobs() { # $1 the input, $2 the runner's cores
+  printf '#!/bin/sh\necho %s\n' "$2" > "$tmp/cores/nproc" && chmod +x "$tmp/cores/nproc"
+  PATH="$tmp/cores:$PATH" JOBS=$1 GITHUB_ENV=/dev/null bash -e "$tmp/testjobs.sh" | tr -d '\r'
+}
+expect "cpp-ci: a number of tests" "$(testjobs 4 16)" "CTEST_PARALLEL_LEVEL=4"
+expect "cpp-ci: a test on each core" "$(testjobs cores 8)" "CTEST_PARALLEL_LEVEL=8"
+expect "cpp-ci: at least 4 tests" "$(testjobs cores 2)" "CTEST_PARALLEL_LEVEL=4"
 
 # --- changelog-check.yml: fragments and CHANGELOG.md on a pull request
 step_script "$W/changelog-check.yml" "name: Fragments" > "$tmp/clcheck.sh"

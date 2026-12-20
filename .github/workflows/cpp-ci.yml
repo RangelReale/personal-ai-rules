@@ -9,7 +9,11 @@ on:
       matrix:
         description: >-
           JSON list of {os, preset, setup}: the runner, the CMake configure/build/test preset, and
-          the command that downloads Qt into .qt/ (or $QT_ROOT). The full matrix.
+          the command that downloads Qt into .qt/ (or $QT_ROOT). The full matrix. An entry may add
+          `cache`, the name its ccache cache goes by instead of `os`, so that a larger runner
+          shares the cache of the standard one. GitHub finds it only if both keep the repository
+          in the same folder: Linux does, but Windows has it on C: on a larger runner and on D: on
+          the standard one.
         type: string
         default: >-
           [
@@ -38,6 +42,12 @@ on:
         description: "'false' turns ccache off (it compiles through CMAKE_<LANG>_COMPILER_LAUNCHER)"
         type: string
         default: 'true'
+      test-jobs:
+        description: >-
+          How many tests run at once: a number, or 'cores' for one on each core of the runner, and
+          at least 4
+        type: string
+        default: '4'
       linux-packages:
         description: apt packages to install on Linux runners (space separated)
         type: string
@@ -82,8 +92,6 @@ jobs:
         include: ${{ fromJSON(needs.matrix.outputs.matrix || (inputs.full == 'false' && inputs.quick-matrix || inputs.matrix)) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    env:
-      CTEST_PARALLEL_LEVEL: 4
     steps:
       - uses: actions/checkout@v7
 
@@ -120,7 +128,7 @@ jobs:
         if: inputs.ccache != 'false'
         uses: hendrikmuhs/ccache-action@v1.2.24
         with:
-          key: ${{ matrix.os }}-${{ matrix.preset }}
+          key: ${{ matrix.cache || matrix.os }}-${{ matrix.preset }}
           max-size: 500M
           save: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main') }}
 
@@ -138,6 +146,17 @@ jobs:
 
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}
+
+      - name: Tests at once
+        shell: bash
+        env:
+          JOBS: ${{ inputs.test-jobs }}
+        run: |
+          if [ "$JOBS" = cores ]; then
+            JOBS=$(nproc 2> /dev/null || sysctl -n hw.ncpu)
+            if [ "$JOBS" -lt 4 ]; then JOBS=4; fi
+          fi
+          echo "CTEST_PARALLEL_LEVEL=$JOBS" | tee -a "$GITHUB_ENV"
 
       - name: Test
         run: ctest --preset ${{ matrix.preset }}
