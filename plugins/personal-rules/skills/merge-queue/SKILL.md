@@ -1,6 +1,6 @@
 ---
 name: merge-queue
-description: Turn GitHub's merge queue on or off for an established repository - "on" adds a merge queue to the master ruleset that tests one group of pull requests at a time, "off" removes it and requires branches to be up to date again. Records the choice as merge-queue in .github/personal-rules.yml. Use only when the user asks to turn the merge queue on or off.
+description: Turn GitHub's merge queue on or off for an established repository - "on" adds a merge queue to the master ruleset that tests up to three pull requests at once, "off" removes it and requires branches to be up to date again. Records the choice as merge-queue in .github/personal-rules.yml. Use only when the user asks to turn the merge queue on or off.
 argument-hint: on | off
 disable-model-invocation: true
 ---
@@ -35,9 +35,10 @@ The argument is `on` or `off`; without one, say which state the record holds and
      branches need not be up to date).
    - `off`: remove the `merge_queue` rule, and set `strict_required_status_checks_policy` back to
      `true`.
-   Show the user the changed rules, say what the queue settings mean (one group tested at a time;
-   up to five pull requests per group, merged together when the group's newest commit passes;
-   merge commits), and ask for a yes. Only then:
+   Show the user the changed rules, say what the queue settings mean (up to three pull
+   requests tested at once, each on top of the ones before it, and those behind a failure tested
+   again; up to five merged together when the newest commit passes; merge commits), and ask for a
+   yes. Only then:
    `gh api -X PUT repos/{owner}/{repo}/rulesets/<id> --input <file>` (the file holds `name`,
    `target`, `enforcement`, `conditions`, `bypass_actors` and `rules`). With `off`, first list the queue
    (`gh api graphql -F owner='{owner}' -F repo='{repo}' -f query='query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){mergeQueue(branch:"master"){entries(first:50){nodes{pullRequest{number}}}}}}'`)

@@ -186,6 +186,13 @@ Documentation and version-only changes build nothing on any of these except the 
   never as `differs`.
 - **Test everything once:** the label `ci:full` on the pull request (every path rule is off for it),
   or `gh workflow run ci.yml --ref <branch>`.
+- **With the merge queue, the quick tier may be empty,** when the user wants shorter waits: the queue
+  tests every platform anyway, so a pull request then builds only the platforms whose own code
+  changed. Set `quick-matrix: '[]'` (`quick-os` in the other workflows), give Linux its own line in
+  `platforms`, and gate the build job on `needs.changes.outputs.main == 'true' &&
+  (needs.changes.outputs.full == 'true' || needs.changes.outputs.platforms != '[]')`, since an empty
+  matrix fails. The cost: a break is first seen in the queue, where it holds up the others. `check`
+  reports it as `ℹ️ ci  quick tier: empty`, never as `differs`; without the queue it is `differs`.
 - **The cost of tiers:** without the merge queue, a break on another platform shows on `master`
   after the merge. A red `master` run is fixed first.
 
@@ -452,10 +459,11 @@ that the code breaks is `⚠️ update-check  differs: <rule>`; no code that rea
 pull requests at once; turn it off again when they settle. `/personal-rules:merge-queue on|off`
 switches it and sets `merge-queue` in the record (default `false`).
 - `merge-queue: true`: the ruleset also holds the rule of `templates/github/ruleset-merge-queue.json`
-  (one group built at a time, up to five pull requests per group, merged when the group's newest
-  commit passes, merge commits), and `strict_required_status_checks_policy` is `false`. The CI
-  workflow runs on `merge_group` (the templates do; a `custom` CI needs the trigger), with every
-  platform: the queue closes the gap that tiered CI leaves.
+  (up to three entries built at once, each on top of the ones before it, and up to five merged
+  together when the newest commit passes, merge commits; a failure rebuilds the entries behind it),
+  and `strict_required_status_checks_policy` is `false`. The CI workflow runs on `merge_group` (the
+  templates do; a `custom` CI needs the trigger), with every platform: the queue closes the gap that
+  tiered CI leaves.
 - `merge-queue: false`, or no key: no `merge_queue` rule, and `strict_required_status_checks_policy`
   is `true`.
 - A ruleset that disagrees with the record is `differs`; fix it with `/personal-rules:merge-queue`.

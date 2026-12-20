@@ -118,9 +118,10 @@ Each repository is in one of two stages, recorded in `.github/personal-rules.yml
 `/personal-rules:establish` moves a repository from one to the other, only when you ask.
 
 An established repository can also turn on GitHub's merge queue (`/personal-rules:merge-queue on`),
-for times when many pull requests wait to merge at once. The queue builds one group of pull
-requests at a time, so branches need not be kept up to date by hand, and tests every platform before
-it merges. `/personal-rules:merge-queue off` goes back to merging each pull request directly.
+for times when many pull requests wait to merge at once. The queue tests up to three
+pull requests at once, each on top of the ones before it, so branches need not be kept up to date by
+hand, and tests every platform before it merges. `/personal-rules:merge-queue off` goes back to
+merging each pull request directly.
 
 ## Commands
 
