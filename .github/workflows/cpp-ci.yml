@@ -40,6 +40,12 @@ on:
         description: "'false' turns ccache off (it compiles through CMAKE_<LANG>_COMPILER_LAUNCHER)"
         type: string
         default: 'true'
+      test-jobs:
+        description: >-
+          How many tests run at once: a number, or 'cores' for one on each core of the runner, and
+          at least 4
+        type: string
+        default: '4'
       linux-packages:
         description: apt packages to install on Linux runners (space separated)
         type: string
@@ -84,8 +90,6 @@ jobs:
         include: ${{ fromJSON(needs.matrix.outputs.matrix || (inputs.full == 'false' && inputs.quick-matrix || inputs.matrix)) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    env:
-      CTEST_PARALLEL_LEVEL: 4
     steps:
       - uses: actions/checkout@v7
 
@@ -140,6 +144,17 @@ jobs:
 
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}
+
+      - name: Tests at once
+        shell: bash
+        env:
+          JOBS: ${{ inputs.test-jobs }}
+        run: |
+          if [ "$JOBS" = cores ]; then
+            JOBS=$(nproc 2> /dev/null || sysctl -n hw.ncpu)
+            if [ "$JOBS" -lt 4 ]; then JOBS=4; fi
+          fi
+          echo "CTEST_PARALLEL_LEVEL=$JOBS" | tee -a "$GITHUB_ENV"
 
       - name: Test
         run: ctest --preset ${{ matrix.preset }}

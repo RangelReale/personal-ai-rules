@@ -159,6 +159,17 @@ done
 echo doc >> README.md && git add -A && git commit -qm pushdoc
 expect "docs push to master: no build" "$(EVENT=push BEFORE=$base GITHUB_REF=refs/heads/master OUT='kind\|full' classify)" 'docs false'
 
+# --- cpp-ci.yml: how many tests run at once
+step_script "$W/cpp-ci.yml" "name: Tests at once" > "$tmp/testjobs.sh"
+mkdir "$tmp/cores"
+testjobs() { # $1 the input, $2 the runner's cores
+  printf '#!/bin/sh\necho %s\n' "$2" > "$tmp/cores/nproc" && chmod +x "$tmp/cores/nproc"
+  PATH="$tmp/cores:$PATH" JOBS=$1 GITHUB_ENV=/dev/null bash -e "$tmp/testjobs.sh" | tr -d '\r'
+}
+expect "cpp-ci: a number of tests" "$(testjobs 4 16)" "CTEST_PARALLEL_LEVEL=4"
+expect "cpp-ci: a test on each core" "$(testjobs cores 8)" "CTEST_PARALLEL_LEVEL=8"
+expect "cpp-ci: at least 4 tests" "$(testjobs cores 2)" "CTEST_PARALLEL_LEVEL=4"
+
 # --- changelog-check.yml: fragments and CHANGELOG.md on a pull request
 step_script "$W/changelog-check.yml" "name: Fragments" > "$tmp/clcheck.sh"
 mkdir "$tmp/k" && cd "$tmp/k" || exit 1
