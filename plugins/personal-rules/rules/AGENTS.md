@@ -73,12 +73,16 @@ rules of `changes` in `.github/workflows/ci.yml` in the same change (`ignore`, `
 `groups`, `platforms`), so documentation, tooling and unrelated parts do not start builds.
 
 CI is **tiered**: pull requests build on Linux, plus a platform whose own files changed. Every platform
-runs on master, in the merge queue, before a release is published, and on toolchain, lockfile or
-workflow changes. Keep platform code in files of its own, so `platforms` can tell;
-`/personal-rules:split-platforms` moves what sits in shared files. For a risky change inside shared
-files, add the label `ci:full`. Never add a job that runs another platform on every
-pull request; `ci-mode: full` in the record (`/personal-rules:ci-mode full`) does that when the user
-wants it.
+runs in the merge queue, before a release is published, on toolchain, lockfile or workflow changes,
+and on master (without macOS when the merge queue built the commit; a daily run refreshes it). Keep
+platform code in files of its own, so `platforms` can tell; `/personal-rules:split-platforms` moves
+what sits in shared files. Never add a job that runs another platform on every pull request;
+`ci-mode: full` in the record (`/personal-rules:ci-mode full`) does that when the user wants it.
+
+**The label `ci:full` is rarely worth it.** It builds macOS (a macOS minute costs about ten Linux
+ones in a private repository), and the merge queue builds every platform anyway. Add it only to a
+risky change in shared code (platform conditions in shared files, an FFI surface) that must see
+every platform before the queue; never by default or out of caution.
 
 ## Releases
 

@@ -118,10 +118,12 @@ Each repository is in one of two stages, recorded in `.github/personal-rules.yml
 `/personal-rules:establish` moves a repository from one to the other, only when you ask.
 
 An established repository can also turn on GitHub's merge queue (`/personal-rules:merge-queue on`),
-for times when many pull requests wait to merge at once. The queue tests up to three
-pull requests at once, each on top of the ones before it, so branches need not be kept up to date by
-hand, and tests every platform before it merges. `/personal-rules:merge-queue off` goes back to
-merging each pull request directly.
+for times when many pull requests wait to merge at once. The queue builds two pull requests at
+once, each on top of the ones before it, so branches need not be kept up to date by hand, tests
+every platform before it merges, and merges pull requests queued close together as one push.
+The push to master after it skips macOS, which the queue built; a daily run keeps the macOS cache
+fresh. `/personal-rules:merge-queue` with no argument reports the queue's settings;
+`/personal-rules:merge-queue off` goes back to merging each pull request directly.
 
 ## Commands
 
@@ -133,7 +135,7 @@ merging each pull request directly.
 | `/personal-rules:establish` | Adds CI, then (after you confirm the JSON) creates the `master` ruleset: pull requests only, `CI result` required |
 | `/personal-rules:ci-mode full\|tiered` | `full` tests every platform and component on every run; `tiered` goes back to the default. Recorded as `ci-mode` |
 | `/personal-rules:split-platforms [paths]` | Finds code only one platform compiles inside shared files (Rust `#[cfg]`, Go `runtime.GOOS`, C++ `#ifdef _WIN32`, CMake `if(WIN32)`), lists it, and after you agree moves it into files of its own without changing behaviour; then refreshes the `platforms` path rules and says which platforms it could not compile locally |
-| `/personal-rules:merge-queue on\|off` | Turns GitHub's merge queue on or off for an established repository (after you confirm the ruleset change), and records it as `merge-queue` |
+| `/personal-rules:merge-queue on\|off` | Turns GitHub's merge queue on or off for an established repository (after you confirm the ruleset change), and records it as `merge-queue`; without an argument, reports its settings |
 | `/personal-rules:mmp` | Merges the current worktree's work into master and pushes, by the repository's stage: a local `--no-ff` merge for `early`, a pull request merged on a green `CI result` for `established`. Commits, adds a missing changelog fragment, runs the checks, then removes the worktree and branch. `/personal-rules:mmp after PR 38` (or `after #38`, `after 38`, `after 38, 41`) first waits for those pull requests to merge, and `after all` for every open one except drafts and its own; then it merges master into the branch and always runs the checks on the result. Also runs when you say "mmp" |
 | `/personal-rules:coordinate-prs [numbers]` | For several open pull requests, often each from its own session: finds which ones conflict, proposes a merge order and asks once, then tells each session its place, queues them in turn, follows the queue and master, and tells each session when it can clean up. Also runs when you ask in which order to merge, or to sync the sessions |
 | `/personal-rules:release [patch\|minor\|major\|X.Y.Z]` | Raises the version, merges `changelog.d/`, lands the version change, pushes the `vX.Y.Z` tag, watches the release |
@@ -182,7 +184,11 @@ CI speed is the point of `changes.yml`; every caller gates its jobs on it:
 - **Tiered:** pull requests build on Linux (with the Android app, if there is one); every platform
   runs on pushes to master, in the merge queue, on the tag before a release is published, and on
   changes that can break one platform (workflows, toolchain pins, lockfiles, `CMakePresets.json`).
+  With the merge queue, pushes to master skip macOS (the queue built the commit) and a daily
+  scheduled run rebuilds it on master when code changed, to keep its cache fresh.
   To test everything: the label `ci:full` for one pull request, `/personal-rules:ci-mode full` for all.
+  `ci:full` builds macOS, about ten times the cost of a Linux minute in a private repository, so it
+  is only for a risky change in shared code, and rarely needed with the merge queue.
 - **Caches** are written only from master (Rust, C++ ccache), so pull requests don't evict them.
   The C++ one holds only what the last build used.
 

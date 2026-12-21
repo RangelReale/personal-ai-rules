@@ -145,7 +145,9 @@ rules and the stage.
 - It follows "Tiered CI" below. The build job passes `full` and `platforms`; Rust also passes `deny`
   from the `deps` group.
 - Must have: the `run-name` expression (`PR #<n>: <title>`), `pull_request` types including
-  `labeled` and `unlabeled`, `changes` → `build` gated on `needs.changes.outputs.main == 'true'`,
+  `labeled` and `unlabeled`, the daily `schedule` and the `workflow_dispatch` input `refresh`
+  passed to `changes` as `refresh` (not in the Android template, which has no macOS),
+  `changes` → `build` gated on `needs.changes.outputs.main == 'true'`,
   the `changelog` job (it passes when there is no `changelog.d/`), and the `ci-result` job named
   `CI result` with `if: always()` needing every other job.
 - Components: `changes` gets `components:` with one `<name>: <path>` line per component, and each
@@ -175,17 +177,32 @@ repository with CI.
 | ...that changes a component's folder | that component |
 | ...that changes a workflow, toolchain pin or lockfile, or has the label `ci:full` | every platform |
 | Merge queue (`merge-queue: true`) | every platform, before the merge |
-| Push to the default branch | every platform |
+| Push to the default branch | every platform; with the merge queue, every platform but macOS |
+| Daily refresh (`schedule`), with the merge queue | Linux and macOS, when code reached `master` that day |
 | Release tag | every platform and component, before the release is published |
 
 Documentation and version-only changes build nothing on any of these except the tag.
 
+- **macOS is the expensive platform:** a macOS minute costs about ten Linux ones in a private
+  repository (Windows about two). With the merge queue, the push to `master` that a merge brings is
+  a commit the queue has built on every platform, so `changes.yml` leaves out of it the platforms
+  and components in `skip-after-queue` (default `macos ios`): Linux and Windows build again, which
+  keeps their caches fresh. The daily `schedule` run (`refresh`) builds Linux and macOS on `master`
+  to keep the macOS cache fresh, and nothing when no code reached `master` in the last 26 hours;
+  `gh workflow run ci.yml -f refresh=true` runs it by hand. Without the queue, every push to
+  `master` builds every platform and the daily run builds nothing.
+- **`ci:full` is rarely worth it:** it builds macOS, and the merge queue builds every platform
+  anyway. Add it only to a risky change in shared code (platform conditions inside shared files,
+  an FFI surface, a path or process API) that should see every platform before the queue, never
+  by default or out of caution; with the queue, usually not at all.
+
 - **Test everything all the time:** `ci-mode: full` in the record, set by
   `/personal-rules:ci-mode full` and undone by `/personal-rules:ci-mode tiered`. `changes.yml` reads
   it from the record, so the workflows stay as they are. `check` reports it as `ℹ️ ci  mode: full`,
-  never as `differs`.
+  never as `differs`. The push to `master` after the merge queue still skips macOS: the queue built
+  that commit.
 - **Test everything once:** the label `ci:full` on the pull request (every path rule is off for it),
-  or `gh workflow run ci.yml --ref <branch>`.
+  or `gh workflow run ci.yml --ref <branch>`; see the cost above.
 - **With the merge queue, the quick tier may be empty,** when the user wants shorter waits: the queue
   tests every platform anyway, so a pull request then builds only the platforms whose own code
   changed. Set `quick-matrix: '[]'` (`quick-os` in the other workflows), give Linux its own line in
@@ -212,11 +229,15 @@ What to check, in a managed and in a `custom` CI:
   which also refreshes `platforms`.
 - `master runs finish`: only pull request runs share a `concurrency` group (see the template); a
   group shared by pushes cancels the ones that wait.
+- `macOS refresh` (with `merge-queue: true`): `changes.yml` at v0.22.0 or newer (older refs build
+  macOS on every push to `master`), and the daily `schedule` passing `refresh` as the template does.
+  A `custom` CI gets both, and its own macOS jobs follow `full` and `platforms` (not
+  `github.event_name == 'push'`), so the push after the queue leaves them out.
 - `release gate` (with `release`): `release.yml` has the job of
   `templates/workflows/release-job-ci.yml`, in `publish`'s `needs`, and `ci.yml` has the
   `workflow_call` trigger. A CI that reads secrets is called with `secrets: inherit`.
 - `label`: `ci:full` exists (`gh label list`); create it with
-  `gh label create ci:full --description "Run CI on every platform"`.
+  `gh label create ci:full --description "Every platform, macOS included: only for a risky change in shared code"`; an older description is fine.
 - `required checks`: the protection requires only `ci-check`. A platform's own check (`test
   (windows-2025)`) never reports on a quick run and would block every merge: take it out of the
   ruleset, through `/personal-rules:establish`, **before** merging the conversion.
@@ -458,10 +479,21 @@ that the code breaks is `⚠️ update-check  differs: <rule>`; no code that rea
 **Merge queue.** Optional, for busy times such as a new repository with several sessions opening
 pull requests at once; turn it off again when they settle. `/personal-rules:merge-queue on|off`
 switches it and sets `merge-queue` in the record (default `false`).
-- `merge-queue: true`: the ruleset also holds the rule of `templates/github/ruleset-merge-queue.json`
-  (up to three entries built at once, each on top of the ones before it, and up to five merged
-  together when the newest commit passes, merge commits; a failure rebuilds the entries behind it),
-  and `strict_required_status_checks_policy` is `false`. The CI workflow runs on `merge_group` (the
+- `merge-queue: true`: the ruleset also holds the rule of `templates/github/ruleset-merge-queue.json`,
+  and `strict_required_status_checks_policy` is `false`. Its parameters:
+  | Parameter | Value | Why |
+  |---|---|---|
+  | `max_entries_to_build` | 2 | entries built at once, each on top of the ones before it; a failure rebuilds every entry behind it, so fewer at once waste fewer macOS builds |
+  | `min_entries_to_merge` | 2 | pull requests queued close together merge as one push, so `master` runs CI once for them |
+  | `min_entries_to_merge_wait_minutes` | 10 | how long the queue waits for that second one: a lone pull request merges at most this much later |
+  | `max_entries_to_merge` | 5 | up to five merged together |
+  | `grouping_strategy` | `HEADGREEN` | the group merges when its newest commit passes |
+  | `merge_method` | `MERGE` | merge commits |
+  GitHub builds every queued pull request on its own (on top of those ahead of it): grouping never
+  merges two queue builds into one. What it saves is the runs on `master` after the merge, and the
+  builds a failure throws away. Other values are `differs` only when they build more at once
+  (`max_entries_to_build` above 2) or merge each pull request alone (`min_entries_to_merge` 1);
+  `check` reports them, and `/personal-rules:merge-queue on` sets them. The CI workflow runs on `merge_group` (the
   templates do; a `custom` CI needs the trigger), with every platform: the queue closes the gap that
   tiered CI leaves.
   `.github/workflows/queue-cleanup.yml` equals `templates/workflows/queue-cleanup.yml`: after a
