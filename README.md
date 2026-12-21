@@ -1,5 +1,7 @@
 # personal-ai-rules
 
+<img src="docs/icon.png" alt="" width="96" align="right">
+
 My reusable AI coding rules, so a new repository does not start with the same setup again. It is
 two things:
 
