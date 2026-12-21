@@ -64,6 +64,7 @@ classify() {
   EVENT=${EVENT:-pull_request} PR_BASE=$base BEFORE=${BEFORE:-} VERSION_FILES=$'Cargo.toml\n' \
     PATH_COMPONENTS=$'android: apps/android\nios: ports/ios\nweb: web/*.ts' CODE_PATHS=plugins/ \
     PATH_PLATFORMS=$'windows: *_windows.rs src/win/\nmacos: src/apple/\nios: src/apple/' FULL_LABEL=${FULL_LABEL:-false} \
+    SKIP_AFTER_QUEUE=${SKIP_AFTER_QUEUE-macos ios} REFRESH=${REFRESH:-false} \
     IGNORE='site/ Taskfile.yml' PATH_GROUPS=$'deps: Cargo.lock deny.toml\nassets: assets/' FULL_PATHS='' \
     DEFAULT_BRANCH=master GITHUB_REF=${GITHUB_REF:-refs/pull/1/merge} GITHUB_OUTPUT=/dev/stdout \
     bash "$tmp/classify.sh" | sed -n "s/^\(${OUT:-kind\|main\|components}\)=//p" | tr '\n' ' ' | sed 's/ $//'
@@ -142,6 +143,45 @@ printf '# ci-mode: full\nci-mode: tiered\n' > .github/personal-rules.yml && echo
 expect "ci-mode: tiered" "$(OUT=$T classify)" 'true true [] [] [] false'
 mkdir -p .github && printf 'ci-mode: full\n' > .github/personal-rules.yml && git add -A && git commit -qm modeonly
 expect "ci-mode: the switch itself builds nothing" "$(OUT="kind\|$T" classify)" 'docs false false [] [] [] false'
+# Merge queue: a push to master skips macOS (and the ios component), which a daily refresh builds.
+mq() { mkdir -p .github && printf 'stage: established\nmerge-queue: %s\n' "${1:-true}" > .github/personal-rules.yml; }
+mq && echo more >> src/main.rs && git add -A && git commit -qm q1
+expect "merge queue: a push to master skips macOS" "$(EVENT=push BEFORE=$base GITHUB_REF=refs/heads/master OUT=$T classify)" \
+  'true true [] [] ["linux","windows"] false'
+mq && mkdir -p src/apple && echo x > src/apple/a.rs && git add -A && git commit -qm q2
+expect "merge queue: a push to master skips the ios component" "$(EVENT=push BEFORE=$base GITHUB_REF=refs/heads/master OUT=$T classify)" \
+  'true false [] [] ["linux","windows"] false'
+mq && echo more >> src/main.rs && git add -A && git commit -qm q3
+expect "merge queue: its own runs build everything" "$(EVENT=merge_group GITHUB_REF=refs/heads/gh-readonly-queue/master/pr-1-abc OUT=full classify)" true
+mq && echo more >> src/main.rs && git add -A && git commit -qm q4
+expect "merge queue: skip-after-queue empty builds everything on master" "$(SKIP_AFTER_QUEUE='' EVENT=push BEFORE=$base GITHUB_REF=refs/heads/master OUT=full classify)" true
+mq false && echo more >> src/main.rs && git add -A && git commit -qm q5
+expect "no merge queue: a push to master builds everything" "$(EVENT=push BEFORE=$base GITHUB_REF=refs/heads/master OUT=full classify)" true
+mq && echo doc >> README.md && git add -A && git commit -qm q6
+expect "merge queue: docs on master build nothing" "$(EVENT=push BEFORE=$base GITHUB_REF=refs/heads/master OUT="kind\|full" classify)" 'docs false'
+# The refresh run: macOS and the quick tier, no components or groups.
+old="$(($(date +%s) - 3 * 86400)) +0000"  # a commit from three days ago
+R="kind\|$T"
+mq && echo more >> src/main.rs && git add -A && git commit -qm r1
+expect "refresh: a manual run builds macOS" "$(REFRESH=true EVENT=workflow_dispatch GITHUB_REF=refs/heads/master OUT=$R classify)" \
+  'code true false [] [] ["macos"] false'
+mq false && echo more >> src/main.rs && git add -A && git commit -qm r2
+expect "refresh: nothing without a merge queue" "$(REFRESH=true EVENT=schedule GITHUB_REF=refs/heads/master OUT=$R classify)" \
+  'docs false false [] [] [] false'
+mq && echo more >> src/main.rs && git add -A && git commit -qm r3
+expect "refresh: nothing on another branch" "$(REFRESH=true EVENT=workflow_dispatch GITHUB_REF=refs/heads/work OUT=kind classify)" docs
+mq && echo more >> src/main.rs && git add -A && GIT_COMMITTER_DATE="$old" git commit -qm r4
+expect "refresh: a day with nothing new builds nothing" "$(REFRESH=true EVENT=schedule GITHUB_REF=refs/heads/master OUT=kind classify)" docs
+mq && echo more >> src/main.rs && git add -A && GIT_COMMITTER_DATE="$old" git commit -qm r5
+echo doc >> README.md && git add -A && git commit -qm r5b
+expect "refresh: a day with only docs builds nothing" "$(REFRESH=true EVENT=schedule GITHUB_REF=refs/heads/master OUT=kind classify)" docs
+mq && echo more >> src/main.rs && git add -A && GIT_COMMITTER_DATE="$old" git commit -qm r6
+echo more >> src/main.rs && echo more >> apps/android/build.gradle.kts && git add -A && git commit -qm r6b
+expect "refresh: a day with code builds macOS" "$(REFRESH=true EVENT=schedule GITHUB_REF=refs/heads/master OUT=$R classify)" \
+  'code true false [] [] ["macos"] false'
+mq && printf 'ci-mode: full\n' >> .github/personal-rules.yml && echo more >> src/main.rs && git add -A && git commit -qm r7
+expect "refresh: ci-mode full still builds only macOS" "$(REFRESH=true EVENT=workflow_dispatch GITHUB_REF=refs/heads/master OUT=$R classify)" \
+  'code true false [] [] ["macos"] false'
 
 # --- go-ci, rust-ci, cpp-ci: the quick matrix plus the platforms whose code changed
 for w in go-ci rust-ci cpp-ci; do
