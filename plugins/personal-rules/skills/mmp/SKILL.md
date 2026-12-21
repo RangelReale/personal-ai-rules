@@ -89,11 +89,12 @@ on a failure: never merge a red branch.
    or open one: `gh pr create --base master --title "<the commit's subject>" --body-file <file>`.
    The body says what changes and why, which checks ran locally and which did not, then the pull
    request attribution. Several commits take a title of their own for the whole branch.
-   CI on a pull request is quick (Linux, plus a platform whose own files changed). Add the label
-   `ci:full` (`gh pr edit <n> --add-label ci:full`), which tests every platform, when the change can
-   break another one unseen: platform conditions inside shared files (`#[cfg(windows)]`, `#ifdef`,
-   `runtime.GOOS`), an FFI surface, a path or process API. Not with `merge-queue: true`, whose runs
-   test them all.
+   CI on a pull request is quick (Linux, plus a platform whose own files changed). The label
+   `ci:full` (`gh pr edit <n> --add-label ci:full`) tests every platform, macOS included (a macOS
+   minute costs about ten Linux ones in a private repository). Add it only when the change can
+   break another platform unseen: platform conditions inside shared files (`#[cfg(windows)]`,
+   `#ifdef`, `runtime.GOOS`), an FFI surface, a path or process API. Never by default or out of
+   caution, and not with `merge-queue: true`, whose runs test them all.
 3. Wait, in the background, after the last push:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wait-pr.sh" <n>` (without `${CLAUDE_PLUGIN_ROOT}`, resolve
    `../../scripts/wait-pr.sh` from this `SKILL.md`'s absolute path, not the repository root).

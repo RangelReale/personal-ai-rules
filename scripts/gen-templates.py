@@ -70,7 +70,7 @@ LANGS = {
       # bins: <binary names>       # defaults to the repository name
       # A library has no binaries: set `library: true` in the record (release-rust-library.yml).
 """},
-    "android": {"version_files": "", "groups": "", "platforms": None, "ci_with": "", "release_build": f"""  build:
+    "android": {"version_files": "", "groups": "", "platforms": None, "ci_with": "", "refresh": False, "release_build": f"""  build:
     needs: check
     uses: {REPO}/android-release.yml@{REF}
     with:
@@ -218,7 +218,10 @@ RELEASE_COMPONENTS = {
 
 def ci(lang, cfg):
     vf = cfg["version_files"]
+    refresh = cfg.get("refresh", True)
     lines = []
+    if refresh:
+        lines.append("      refresh: ${{ github.event_name == 'schedule' || inputs.refresh == true }}")
     if vf:
         lines.append(f"      version-files: {vf}")
     lines += [
@@ -243,6 +246,23 @@ def ci(lang, cfg):
                   else "      #   windows: src/windows/"]
     active = [line for line in lines if not line.lstrip().startswith("#")]
     changes_with = ("    with:\n" if active else "    # with:\n") + "\n".join(lines) + "\n"
+    if refresh:
+        trigger = """  # Once a day, with a merge queue: the macOS build that pushes to master leave to the queue, to keep
+  # its caches fresh; it builds nothing when no code reached master since the day before.
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+    inputs:
+      refresh:
+        description: Only refresh the caches of the platforms pushes after the merge queue skip
+        type: boolean
+        default: false
+"""
+        run_name = """  || (github.event_name == 'schedule' || inputs.refresh) && 'Cache refresh'
+"""
+    else:
+        trigger = "  workflow_dispatch:\n"
+        run_name = ""
     if cfg["ci_with"] is None:
         build = """  # The project's own checks on Linux; they run only when the main code changed.
   build:
@@ -275,20 +295,20 @@ def ci(lang, cfg):
 run-name: >-
   ${{{{ github.event_name == 'pull_request'
   && format('PR #{{0}}: {{1}}', github.event.pull_request.number, github.event.pull_request.title)
-  || '' }}}}
+{run_name}  || '' }}}}
 
 on:
   push:
     branches: [master]
   # labeled/unlabeled: the label ci:full runs every platform; adding or removing it re-runs CI.
+  # Do not add it by default: it builds macOS, which the merge queue builds anyway.
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
   # The merge queue's runs, when the repository turns the queue on; they run every platform.
   merge_group:
   # The release runs this workflow on the tag, with every platform, before it publishes.
   workflow_call:
-  workflow_dispatch:
-
+{trigger}
 permissions:
   contents: read
 
@@ -300,9 +320,11 @@ concurrency:
 
 jobs:
   # docs, version or code, and which parts changed: docs-only and version-only changes skip builds.
-  # Tiered CI: a pull request builds on Linux; pushes to master, the merge queue, releases and the
-  # label ci:full run every platform. `ci-mode: full` in .github/personal-rules.yml runs every
-  # platform every time (/personal-rules:ci-mode full).
+  # Tiered CI: a pull request builds on Linux; the merge queue, releases, pushes to master (without
+  # macOS when the merge queue built the commit) and the label ci:full run every platform.
+  # `ci-mode: full` in .github/personal-rules.yml runs every platform every time
+  # (/personal-rules:ci-mode full). ci:full costs macOS minutes, and the queue runs every platform
+  # anyway: only for a risky change in shared code.
   changes:
     uses: {REPO}/changes.yml@{REF}
 {changes_with}

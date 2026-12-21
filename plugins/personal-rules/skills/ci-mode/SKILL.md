@@ -11,7 +11,8 @@ The reference is [reference/features.md](../../reference/features.md)
 (`${CLAUDE_PLUGIN_ROOT}/reference/features.md`, feature `ci`, "Tiered CI").
 
 The argument is `full` or `tiered`; without one, say which mode the record holds (no `ci-mode` is
-`tiered`) and ask. For one pull request, suggest the label `ci:full` instead.
+`tiered`) and ask. For one pull request, suggest the label `ci:full` instead, and only for a
+risky change in shared code: it builds macOS, and the merge queue builds every platform anyway.
 
 1. Read `.github/personal-rules.yml`. `ci` must be in `features`; else stop and say that
    `/personal-rules:add-ci` adds it. If `ci-mode` already matches, check step 2 and report; stop

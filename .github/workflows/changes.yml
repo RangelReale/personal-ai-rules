@@ -14,12 +14,19 @@ name: changes
 #   platforms=[…]    JSON list of the platforms whose own code changed, so a pull request that changes
 #                    Windows code also runs Windows, and no other platform
 #   full=true        a change that can break any platform: workflows, toolchain pins, lockfiles, the
-#                    paths in `full-paths`; also every push to the default branch and every merge
-#                    queue run. Callers run the whole platform matrix on `full` and a smaller one
-#                    otherwise (tiered CI).
+#                    paths in `full-paths`; also every merge queue run, and every push to the
+#                    default branch of a repository without a merge queue. Callers run the whole
+#                    platform matrix on `full` and a smaller one otherwise (tiered CI).
+# With a merge queue (`merge-queue: true` in .github/personal-rules.yml) the queue has built every
+# platform of the commit a push to the default branch brings, so that push gives full=false,
+# platforms=[every runner platform but `skip-after-queue`], and no component in `skip-after-queue`:
+# Linux and Windows build again (cheap, and it keeps their caches fresh), macOS does not. A daily
+# run with `refresh` true builds those platforms instead, to keep their caches fresh.
 # To test everything: the pull request label `ci:full` (that pull request), or `ci-mode: full` in
 # .github/personal-rules.yml (every run). Both turn every output on for a code change; documentation
-# and version-only changes still build nothing.
+# and version-only changes still build nothing. `ci:full` builds macOS (about ten Linux minutes for
+# each one in a private repository) and the merge queue builds every platform anyway: add it only to
+# a risky change in shared code that should see every platform before the queue.
 # A job-level `if` keeps the required check reporting, unlike workflow `paths-ignore`.
 #
 # Paths, here and in every input: one or more per line or separated by spaces, relative to the
@@ -70,6 +77,21 @@ on:
         description: More paths that need the whole platform matrix, on top of the built-in list
         type: string
         default: ''
+      skip-after-queue:
+        description: >-
+          With a merge queue: the platforms (windows, macos, linux) and components that a push to
+          the default branch does not build again, because the queue built that commit; '' builds
+          them all
+        type: string
+        default: macos ios
+      refresh:
+        description: >-
+          'true' for the run that refreshes the caches of `skip-after-queue` on the default branch:
+          it builds the quick tier and those platforms, without components. On a schedule (daily),
+          only when code reached the default branch in the last 26 hours (a day, and the time a
+          commit can spend in the merge queue). Without a merge queue it builds nothing.
+        type: string
+        default: 'false'
     outputs:
       kind:
         description: docs, version or code
@@ -132,6 +154,8 @@ jobs:
           PATH_PLATFORMS: ${{ inputs.platforms }}
           FULL_PATHS: ${{ inputs.full-paths }}
           FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+          SKIP_AFTER_QUEUE: ${{ inputs.skip-after-queue }}
+          REFRESH: ${{ inputs.refresh }}
         run: |
           set -euo pipefail
           set -f  # path patterns are matched against changed files, never expanded
@@ -202,6 +226,27 @@ jobs:
           ci_mode=$(sed -n "s/^ci-mode:[[:space:]]*[\"']\{0,1\}\([a-z]*\).*/\1/p" .github/personal-rules.yml 2>/dev/null | head -1 || true)
           everything=false
           if [ "$FULL_LABEL" = true ] || [ "$ci_mode" = full ]; then everything=true; fi
+
+          # With a merge queue, a push to the default branch brings a commit the queue built on every
+          # platform: it skips `skip-after-queue`, which a daily refresh run builds instead.
+          queue=$(sed -n "s/^merge-queue:[[:space:]]*[\"']\{0,1\}\([a-z]*\).*/\1/p" .github/personal-rules.yml 2>/dev/null | head -1 || true)
+          skip=$(printf '%s\n' "$SKIP_AFTER_QUEUE" | tr -s '[:space:]' '\n' | grep -v '^$' || true)
+          runners=$'linux\nwindows\nmacos'
+          after_queue=false refreshing=false nothing=false
+          if [ "$queue" = true ] && [ -n "$skip" ] && [ "$default_push" = true ]; then after_queue=true; fi
+          if [ "$REFRESH" = true ]; then
+            if [ "$queue" = true ] && [ -n "$skip" ] && [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ]; then
+              refreshing=true
+              # A daily run builds what reached the default branch since the one before; a manual one
+              # builds in any case.
+              if [ "$EVENT" = schedule ]; then
+                base=$(git rev-list -1 --first-parent --before='26 hours ago' HEAD || true)
+                if [ -n "$base" ] && [ "$(git rev-parse "$base")" = "$(git rev-parse HEAD)" ]; then nothing=true; fi
+              fi
+            else
+              nothing=true  # no merge queue: every push to the default branch builds every platform
+            fi
+          fi
 
           kind=code main=true shared=true full=true
           components=$(names "$PATH_COMPONENTS") groups=$(names "$PATH_GROUPS") platforms=$(names "$PATH_PLATFORMS")
@@ -275,6 +320,16 @@ jobs:
             main=true shared=true full=true
             components=$(names "$PATH_COMPONENTS") groups=$(names "$PATH_GROUPS") platforms=$(names "$PATH_PLATFORMS")
           fi
+          if [ "$after_queue" = true ]; then
+            full=false
+            platforms=$(grep -vxF -- "$skip" <<< "$runners" || true)
+            components=$(grep -vxF -- "$skip" <<< "$components" || true)
+          fi
+          if [ "$refreshing" = true ]; then
+            shared=false full=false components="" groups=""
+            platforms=$(grep -xF -- "$skip" <<< "$runners" || true)
+          fi
+          if [ "$nothing" = true ]; then kind=docs; fi
           if [ "$kind" != code ]; then main=false shared=false full=false components="" groups="" platforms=""; fi
           code=$([ "$kind" = code ] && echo true || echo false)
           components_json=$(printf '%s\n' "$components" | json)
@@ -293,5 +348,7 @@ jobs:
           {
             echo "### Changes"
             echo "kind: \`$kind\` · main code: \`$main\` · components: \`$components_json\` · groups: \`$groups_json\` · platforms: \`$platforms_json\` · full matrix: \`$full\`"
+            if [ "$after_queue" = true ]; then echo "The merge queue built this commit: no ${skip//$'\n'/ } here."; fi
+            if [ "$refreshing" = true ]; then echo "Cache refresh of ${skip//$'\n'/ }${base:+ (changes since ${base:0:7})}."; fi
           } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
           echo "Changes: kind=$kind main=$main components=$components_json groups=$groups_json platforms=$platforms_json full=$full"

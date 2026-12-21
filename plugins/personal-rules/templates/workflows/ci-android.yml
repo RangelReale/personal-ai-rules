@@ -11,6 +11,7 @@ on:
   push:
     branches: [master]
   # labeled/unlabeled: the label ci:full runs every platform; adding or removing it re-runs CI.
+  # Do not add it by default: it builds macOS, which the merge queue builds anyway.
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
   # The merge queue's runs, when the repository turns the queue on; they run every platform.
@@ -30,9 +31,11 @@ concurrency:
 
 jobs:
   # docs, version or code, and which parts changed: docs-only and version-only changes skip builds.
-  # Tiered CI: a pull request builds on Linux; pushes to master, the merge queue, releases and the
-  # label ci:full run every platform. `ci-mode: full` in .github/personal-rules.yml runs every
-  # platform every time (/personal-rules:ci-mode full).
+  # Tiered CI: a pull request builds on Linux; the merge queue, releases, pushes to master (without
+  # macOS when the merge queue built the commit) and the label ci:full run every platform.
+  # `ci-mode: full` in .github/personal-rules.yml runs every platform every time
+  # (/personal-rules:ci-mode full). ci:full costs macOS minutes, and the queue runs every platform
+  # anyway: only for a risky change in shared code.
   changes:
     uses: RangelReale/personal-ai-rules/.github/workflows/changes.yml@__RULES_REF__
     # with:
