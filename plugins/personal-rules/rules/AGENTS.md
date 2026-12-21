@@ -8,7 +8,9 @@ repository's own `CLAUDE.md`, `AGENTS.md` or `GEMINI.md` wins where it conflicts
 - **Make every change in a git worktree, never in the main checkout.** Several sessions often work in
   one repository; a shared checkout lets them overwrite each other's files and commits.
 - Before the first edit to a tracked file, call `EnterWorktree` (it creates `.claude/worktrees/<name>`
-  on a new branch). Without that tool: `git worktree add -b <branch> .claude/worktrees/<branch> master`.
+  on a new branch from `origin`'s default branch). Without that tool: `git fetch origin`, then
+  `git worktree add -b <branch> .claude/worktrees/<branch> origin/master`. Never branch from the
+  local `master`: merges happen on GitHub, so it is often behind.
 - Keep the main checkout on a clean `master` (or `main`): never edit, build, switch branches or commit
   there.
 - Subagents that write code start in an isolated worktree or workspace (`isolation: "worktree"` in
