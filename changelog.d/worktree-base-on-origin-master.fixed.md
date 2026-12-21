@@ -1,0 +1,1 @@
+- New worktrees start from a freshly fetched `origin/master`, not the local `master`, which is often behind because merges happen on GitHub.
