@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.0] - 2026-12-22
+
+### Changed
+
+- `/personal-rules:release` tags as soon as the version change is merged, also with
+  `ci-mode: linux-first`: the release tests every platform on the tag, so the full CI run before it was
+  a repeat. It tags that merge commit by its hash, so later merges stay out of the release.
+
 ## [0.23.2] - 2026-12-22
 
 ### Fixed
