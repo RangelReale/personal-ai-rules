@@ -221,9 +221,9 @@ Documentation and version-only changes build nothing on any of these except the 
 
   The cost: what only another platform finds in shared code is on `master` for up to a day, and a
   daily run that failed is not repeated until new code arrives. So it is fixed first, in one pull
-  request, and a release runs everything by hand before its tag. The template's title "Cache refresh"
-  is this daily run. With the merge queue, its ruleset must have `ALLGREEN`, and
-  `min_entries_to_merge` 1 (a run on `master` is cheap here, so a lone pull request need not wait).
+  request. A release needs no run by hand before its tag: it tests everything on the tag, and
+  publishes nothing when a platform fails. The template's title "Cache refresh" is this daily run.
+  With the merge queue, its ruleset must have `ALLGREEN`, and `min_entries_to_merge` 1 (a run on `master` is cheap here, so a lone pull request need not wait).
   `check` reports the mode as `ℹ️ ci  mode: linux-first`, never as `differs`; a missing daily
   `schedule` is `differs`, as nothing else then tests the other platforms.
 - **Test everything once:** the label `ci:full` on the pull request (every path rule is off for it),
