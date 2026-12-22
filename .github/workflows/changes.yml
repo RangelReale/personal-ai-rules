@@ -218,6 +218,13 @@ jobs:
           base=""
           if [ "$EVENT" = pull_request ] || [ "$EVENT" = pull_request_target ] || [ "$EVENT" = merge_group ]; then
             base="$PR_BASE"
+            # On `pull_request`, HEAD is GitHub's merge of the pull request into the current base
+            # branch, while base.sha can be an older commit of it: comparing with that would count
+            # what other pull requests merged meanwhile. The merge's first parent is the base it
+            # used. `pull_request_target` checks out the base branch, whose tip may be another merge.
+            if [ "$EVENT" = pull_request ] && git rev-parse -q --verify 'HEAD^2' > /dev/null; then
+              base=$(git rev-parse 'HEAD^1')
+            fi
           elif [ "$EVENT" = push ] && [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] \
               && git cat-file -e "$BEFORE^{commit}" 2>/dev/null && git merge-base --is-ancestor "$BEFORE" HEAD; then
             base="$BEFORE"
