@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.23.2] - 2026-12-22
+
+### Fixed
+
+- `changelog-check.yml` no longer mixes a release merged while a pull request was open with the pull
+  request's own changes: it could fail one that never touched `CHANGELOG.md`, or miss an edit of it.
+
 ## [0.23.1] - 2026-12-22
 
 ### Fixed
