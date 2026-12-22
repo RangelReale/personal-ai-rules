@@ -246,7 +246,9 @@ reach every repository at once, without a commit. Unset, or any other value, CI 
   github.event_name == 'workflow_dispatch'`. GitHub decides that without a runner, every job that needs
   `changes` is skipped with it, and so is `CI result`, by its own `if`; a required check that was skipped
   passes. So a paused run costs nothing, also when the account has no minutes left to start a job.
-- What still runs: the release (its tag, with the full CI), and a run by hand.
+- What still runs: the release (its tag, with the full CI), and a run by hand. The release workflows do
+  not read the variable, so a `release-environment` and its secrets work as always. Set the variable on
+  the repository or the organization, never in an environment, which these jobs do not see.
 - What tests instead: the session that makes the change, as [ci-paused.md](ci-paused.md) says. The
   SessionStart hook tells it (`scripts/ci-paused.sh --notice`), and `mmp` and `release` look again.
 - A repository whose tests need more than its Commands say (a container for Linux, a device) has a
