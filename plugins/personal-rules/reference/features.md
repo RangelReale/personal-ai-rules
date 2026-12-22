@@ -191,6 +191,12 @@ Documentation and version-only changes build nothing on any of these except the 
   to keep the macOS cache fresh, and nothing when no code reached `master` in the last 26 hours;
   `gh workflow run ci.yml -f refresh=true` runs it by hand. Without the queue, every push to
   `master` builds every platform and the daily run builds nothing.
+- **A C++ repository with several merges a day may build every platform on `master`, without tests.**
+  A cache refreshed once a day falls behind with each merge, and every build of the queue and of pull
+  requests then compiles the difference again, which can cost as much as the skipped builds saved. Set
+  `skip-after-queue: ''` in `changes.yml`, `tests: 'false'` in `cpp-ci.yml` for pushes to `master`
+  (the queue tested that commit), and leave out the daily `schedule` and `refresh`, which then build
+  nothing. `check` reports it as `ℹ️ ci  master: builds only`, never as `differs`.
 - **`ci:full` is rarely worth it:** it builds macOS, and the merge queue builds every platform
   anyway. Add it only to a risky change in shared code (platform conditions inside shared files,
   an FFI surface, a path or process API) that should see every platform before the queue, never
@@ -232,7 +238,8 @@ What to check, in a managed and in a `custom` CI:
 - `macOS refresh` (with `merge-queue: true`): `changes.yml` at v0.22.0 or newer (older refs build
   macOS on every push to `master`), and the daily `schedule` passing `refresh` as the template does.
   A `custom` CI gets both, and its own macOS jobs follow `full` and `platforms` (not
-  `github.event_name == 'push'`), so the push after the queue leaves them out.
+  `github.event_name == 'push'`), so the push after the queue leaves them out. Not for a repository
+  whose `master` builds every platform without tests (above).
 - `release gate` (with `release`): `release.yml` has the job of
   `templates/workflows/release-job-ci.yml`, in `publish`'s `needs`, and `ci.yml` has the
   `workflow_call` trigger. A CI that reads secrets is called with `secrets: inherit`.
