@@ -24,6 +24,7 @@ jobs:
       - name: Fragments
         shell: bash
         env:
+          EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
@@ -47,6 +48,12 @@ jobs:
           if [ -z "$BASE" ]; then
             echo "Not a pull request: only fragment names were checked."
             exit $status
+          fi
+          # On `pull_request`, HEAD is GitHub's merge into the current base branch, while base.sha can
+          # be an older commit of it: a release merged meanwhile would count as this pull request's.
+          # The merge's first parent is the base it used (see changes.yml).
+          if [ "$EVENT" = pull_request ] && git rev-parse -q --verify 'HEAD^2' > /dev/null; then
+            BASE=$(git rev-parse 'HEAD^1')
           fi
           removed=$(git diff --name-only --diff-filter=D "$BASE" HEAD -- changelog.d/ || true)
           if git diff --quiet --diff-filter=M "$BASE" HEAD -- CHANGELOG.md; then :; elif [ -z "$removed" ]; then

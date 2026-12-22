@@ -289,7 +289,7 @@ mkdir changelog.d && echo doc > changelog.d/README.md && echo code > main.c
 git add -A && git commit -qm base
 kbase=$(git rev-parse HEAD)
 clcheck() { # prints the exit code, then resets
-  BASE=$kbase bash "$tmp/clcheck.sh" > /dev/null 2>&1
+  EVENT=${EVENT:-pull_request} BASE=$kbase bash "$tmp/clcheck.sh" > /dev/null 2>&1
   echo $?
   git reset -q --hard "$kbase"
 }
@@ -311,6 +311,23 @@ echo "- z" > changelog.d/z.added.md && git add -A && git commit -qm frag
 kbase=$(git rev-parse HEAD)
 git rm -q changelog.d/z.added.md && echo "## [1.0.0]" >> CHANGELOG.md && git add -A && git commit -qm release
 expect "changelog-check: a release edits CHANGELOG.md" "$(clcheck)" 0
+# A stale base.sha: a release reached master after $kbase, before GitHub merged the pull request into it.
+printf '# Changelog\n1\n2\n3\n4\n5\n' > CHANGELOG.md && git add -A && git commit -qm long
+kbase=$(git rev-parse HEAD)
+# stale_release <fragment>: merges what is staged, as a pull request made from $kbase, into a master
+# where a release has removed that fragment (one newer than $kbase leaves no trace of its removal).
+stale_release() {
+  git commit -qm pr && git branch -qf pr && git reset -q --hard "$kbase"
+  echo "- n" > "changelog.d/$1" && git add -A && { git diff --cached --quiet || git commit -qm frag; }
+  git rm -q "changelog.d/$1" && echo "## [2.0.0]" >> CHANGELOG.md && git add -A && git commit -qm release
+  git merge -q --no-ff -m merge pr && git branch -qD pr
+}
+echo more >> main.c && git add -A && stale_release new.added.md
+expect "changelog-check: stale base, another pull request's release passes" "$(clcheck)" 0
+sed -i '1s/$/ edited/' CHANGELOG.md && git add -A && stale_release z.added.md
+expect "changelog-check: stale base, a release does not hide an edit" "$(clcheck)" 1
+sed -i '1s/$/ edited/' CHANGELOG.md && git add -A && stale_release z.added.md
+expect "changelog-check: pull_request_target keeps base.sha" "$(EVENT=pull_request_target clcheck)" 0
 
 # --- changelog.sh and the notes release-publish.yml extracts
 mkdir -p "$tmp/l/changelog.d" && cd "$tmp/l" || exit 1
