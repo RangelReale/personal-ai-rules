@@ -42,6 +42,12 @@ on:
         description: "'false' turns ccache off (it compiles through CMAKE_<LANG>_COMPILER_LAUNCHER)"
         type: string
         default: 'true'
+      tests:
+        description: >-
+          'false' only builds: for a push to the default branch that the merge queue has tested, which
+          then runs just to save the ccache cache
+        type: string
+        default: 'true'
       test-jobs:
         description: >-
           How many tests run at once: a number, or 'cores' for one on each core of the runner, and
@@ -162,6 +168,7 @@ jobs:
           ccache -s
 
       - name: Tests at once
+        if: inputs.tests != 'false'
         shell: bash
         env:
           JOBS: ${{ inputs.test-jobs }}
@@ -173,4 +180,5 @@ jobs:
           echo "CTEST_PARALLEL_LEVEL=$JOBS" | tee -a "$GITHUB_ENV"
 
       - name: Test
+        if: inputs.tests != 'false'
         run: ctest --preset ${{ matrix.preset }}
