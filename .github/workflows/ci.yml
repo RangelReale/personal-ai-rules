@@ -21,7 +21,9 @@ concurrency:
 
 jobs:
   # This repository dogfoods its own reusable workflows, called by local path.
+  # CI_PAUSED pauses it, as in the caller templates.
   changes:
+    if: vars.CI_PAUSED != 'on' || github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/changes.yml
     with:
       version-files: |
@@ -79,11 +81,11 @@ jobs:
     if: github.event_name == 'pull_request'
     uses: ./.github/workflows/changelog-check.yml
 
-  # The only check branch protection requires. Skipped jobs pass.
+  # The only check branch protection requires. Skipped jobs pass. Skipped itself only when CI is paused.
   ci-result:
     name: CI result
     needs: [changes, checks, changelog]
-    if: always()
+    if: always() && needs.changes.result != 'skipped'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:

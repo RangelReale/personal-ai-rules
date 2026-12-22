@@ -136,6 +136,7 @@ fresh. `/personal-rules:merge-queue` with no argument reports the queue's settin
 | `/personal-rules:check standard` | The same, and also adds the **standard features** the repository lacks: `release` and `changelog` (CI comes with `establish`, or whenever you ask for `add-ci`) |
 | `/personal-rules:establish` | Adds CI, then (after you confirm the JSON) creates the `master` ruleset: pull requests only, `CI result` required |
 | `/personal-rules:ci-mode full\|linux-first\|tiered` | `full` tests every platform and component on every run; `linux-first` tests only Linux in the merge queue and on master too, plus a platform whose own files changed, and everything once a day; `tiered` goes back to the default. Recorded as `ci-mode` |
+| `/personal-rules:ci-pause on\|off [org\|repository ...]` | Pauses CI for this repository, the ones you name or a whole organization (a repository's own value wins), with the Actions variable `CI_PAUSED`: only releases and runs by hand start a runner, and Claude tests everything it can on your computer instead. Without an argument, says whether CI is paused |
 | `/personal-rules:split-platforms [paths]` | Finds code only one platform compiles inside shared files (Rust `#[cfg]`, Go `runtime.GOOS`, C++ `#ifdef _WIN32`, CMake `if(WIN32)`), lists it, and after you agree moves it into files of its own without changing behaviour; then refreshes the `platforms` path rules and says which platforms it could not compile locally |
 | `/personal-rules:merge-queue on\|off` | Turns GitHub's merge queue on or off for an established repository (after you confirm the ruleset change), and records it as `merge-queue`; without an argument, reports its settings |
 | `/personal-rules:mmp` | Merges the current worktree's work into master and pushes, by the repository's stage: a local `--no-ff` merge for `early`, a pull request merged on a green `CI result` for `established`. Commits, adds a missing changelog fragment, runs the checks, then removes the worktree and branch. `/personal-rules:mmp after PR 38` (or `after #38`, `after 38`, `after 38, 41`) first waits for those pull requests to merge, and `after all` for every open one except drafts and its own; then it merges master into the branch and always runs the checks on the result. Also runs when you say "mmp" |
@@ -194,6 +195,12 @@ CI speed is the point of `changes.yml`; every caller gates its jobs on it:
 - **Linux first,** when you ask for it (`/personal-rules:ci-mode linux-first`): the merge queue and
   master test only Linux, plus a platform whose own files changed. A daily run tests everything, so
   what only Windows or macOS finds takes one fix, up to a day later.
+- **Paused,** when the minutes run out (`/personal-rules:ci-pause on`, or `on org` for every private
+  repository of an organization): the variable `CI_PAUSED` skips every job before a runner starts, so a
+  pull request merges at no cost. Each session is told at its start, tests what your computer can
+  ([how](plugins/personal-rules/reference/ci-paused.md)), and writes in the pull request what it could
+  not. A release still tests everything. A repository obeys once its `ci.yml` has the condition, which
+  `/personal-rules:check ci` adds.
 - **Caches** are written only from master (Rust, C++ ccache), so pull requests don't evict them.
   The C++ one holds only what the last build used.
 

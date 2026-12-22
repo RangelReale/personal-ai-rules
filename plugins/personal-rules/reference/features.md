@@ -150,7 +150,8 @@ rules and the stage.
   passed to `changes` as `refresh` (not in the Android template, which has no macOS),
   `changes` → `build` gated on `needs.changes.outputs.main == 'true'`,
   the `changelog` job (it passes when there is no `changelog.d/`), and the `ci-result` job named
-  `CI result` with `if: always()` needing every other job.
+  `CI result` with `if: always() && needs.changes.result != 'skipped'` needing every other job. The
+  `changes` job has the `if` of "Pausing CI" below.
 - Components: `changes` gets `components:` with one `<name>: <path>` line per component, and each
   component has the job of `templates/workflows/ci-component-<language>.yml` (placeholders
   `__NAME__`, `__PATH__` (its first path), `__NATIVE__` and `__BUILD__` filled; the commented
@@ -238,7 +239,27 @@ Documentation and version-only changes build nothing on any of these except the 
 - **The cost of tiers:** without the merge queue, a break on another platform shows on `master`
   after the merge. A red `master` run is fixed first.
 
+**Pausing CI.** For a time when the minutes ran out: the Actions variable `CI_PAUSED`, `on` for the
+repository or its organization (`/personal-rules:ci-pause`). It is not in the record, as one change must
+reach every repository at once, without a commit. Unset, or any other value, CI runs.
+- The `changes` job has `if: vars.CI_PAUSED != 'on' || github.ref_type == 'tag' ||
+  github.event_name == 'workflow_dispatch'`. GitHub decides that without a runner, every job that needs
+  `changes` is skipped with it, and so is `CI result`, by its own `if`; a required check that was skipped
+  passes. So a paused run costs nothing, also when the account has no minutes left to start a job.
+- What still runs: the release (its tag, with the full CI), and a run by hand.
+- What tests instead: the session that makes the change, as [ci-paused.md](ci-paused.md) says. The
+  SessionStart hook tells it (`scripts/ci-paused.sh --notice`), and `mmp` and `release` look again.
+- A repository whose tests need more than its Commands say (a container for Linux, a device) has a
+  section "When CI is paused" in its `CLAUDE.md`, with the commands for each system.
+- Every other workflow that starts by itself (a `schedule`, `workflow_run`, `merge_group`, its own
+  `push`), releases apart, has the condition on each job that needs no other:
+  `vars.CI_PAUSED != 'on' || github.event_name == 'workflow_dispatch'`.
+
 What to check, in a managed and in a `custom` CI:
+- `pause`: "Pausing CI" above. Without it, `⚠️ ci  differs: ignores CI_PAUSED`; list the workflows that
+  lack it. When the variable is on, report `ℹ️ ci  paused by the <repository | organization>`
+  (`scripts/ci-paused.sh`), and say first that merging this fix is what stops the minutes. A
+  pull request uses its own `ci.yml`, so with the variable on already, the one that adds this is free.
 - `tiers`: on an ordinary pull request no job needs a Windows or macOS runner, and no Linux job
   builds an `ios` or `other` component, unless that platform's or component's own paths changed. Jobs
   for other platforms are gated on `needs.changes.outputs.full` (a job-level `if`, or the matrix),
@@ -383,7 +404,7 @@ commands rely on; each fix is an edit to the project's file, shown and agreed fi
 replacement. `differs` lines name the missing piece.
 
 - `ci`: runs on pushes to the default branch, on pull requests and on `merge_group`; one job, named as `ci-check`,
-  with `if: always()`, needs every other job and fails when any of them failed or was cancelled
+  with `if: always()` (and skipped only when CI is paused), needs every other job and fails when any of them failed or was cancelled
   (skipped passes); the protection requires that name. Pull request runs are titled with the
   `run-name` expression (`⚠️` only). Path rules as in "Path rules" (by any means: `changes.yml`,
   `dorny/paths-filter`, a script): every top-level folder and every component path is covered,

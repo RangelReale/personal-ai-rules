@@ -6,6 +6,11 @@
           {
             "type": "command",
             "command": "cat \"${CLAUDE_PLUGIN_ROOT}/rules/AGENTS.md\""
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/ci-paused.sh\" --notice",
+            "timeout": 15
           }
         ]
       }

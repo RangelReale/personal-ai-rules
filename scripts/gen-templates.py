@@ -325,7 +325,11 @@ jobs:
   # `ci-mode: full` in .github/personal-rules.yml runs every platform every time
   # (/personal-rules:ci-mode full). ci:full costs macOS minutes, and the queue runs every platform
   # anyway: only for a risky change in shared code.
+  # The variable CI_PAUSED, "on" for the repository or its organization, pauses CI
+  # (/personal-rules:ci-pause): this job is skipped, and with it every other, so no runner starts and
+  # CI result, skipped too, lets the merge through. A release's tag and a run by hand test as always.
   changes:
+    if: vars.CI_PAUSED != 'on' || github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     uses: {REPO}/changes.yml@{REF}
 {changes_with}
 {build}
@@ -336,11 +340,11 @@ jobs:
     uses: {REPO}/changelog-check.yml@{REF}
 
   # The only check branch protection requires. Skipped jobs pass, so jobs can be added without
-  # touching the protection: list every other job in needs.
+  # touching the protection: list every other job in needs. Skipped itself only when CI is paused.
   ci-result:
     name: CI result
     needs: [changes, build, changelog]
-    if: always()
+    if: always() && needs.changes.result != 'skipped'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
@@ -429,6 +433,7 @@ concurrency:
 jobs:
   cancel:
     name: Cancel abandoned runs
+    if: vars.CI_PAUSED != 'on' || github.event_name == 'workflow_dispatch'  # paused: no runs to cancel
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
