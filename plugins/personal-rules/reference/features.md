@@ -254,7 +254,8 @@ reach every repository at once, without a commit. Unset, or any other value, CI 
 - A repository whose tests need more than its Commands say (a container for Linux, a device) has a
   section "When CI is paused" in its `CLAUDE.md`, with the commands for each system.
 - Every other workflow that starts by itself (a `schedule`, `workflow_run`, `merge_group`, its own
-  `push`), releases apart, has the condition on each job that needs no other:
+  `push`), releases apart, has the condition on each job that needs no other, and on each whose `if` has
+  `always()` or `!cancelled()`, which starts although the job it needs was skipped:
   `vars.CI_PAUSED != 'on' || github.event_name == 'workflow_dispatch'`.
 
 What to check, in a managed and in a `custom` CI:
