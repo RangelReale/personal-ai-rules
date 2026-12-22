@@ -4,6 +4,23 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.23.0] - 2026-12-22
+
+### Added
+
+- `cpp-ci.yml` has the input `tests`: `'false'` only builds. With `skip-after-queue: ''`, a push to
+  master that the merge queue has tested keeps the compiler caches of every platform fresh without
+  running the tests again, for repositories where a cache refreshed once a day falls behind.
+- `/personal-rules:ci-mode linux-first`: pull requests, the merge queue and master test Linux, plus a
+  platform whose own files changed, and a daily run tests every platform and component. For
+  repositories where the merge queue mostly waits for macOS. It needs `changes.yml` at this version.
+
+### Fixed
+
+- The merge queue's ruleset asks every pull request of a group to pass (`ALLGREEN`). Before, a quick
+  one, such as a change to documents, merged the one ahead of it while that was still being tested or
+  had failed. `/personal-rules:merge-queue on` updates an existing queue.
+
 ## [0.22.0] - 2026-12-21
 
 ### Added
