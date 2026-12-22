@@ -631,6 +631,57 @@ expect "run-report: the test that needed a second try" "$(grep '^retried' <<< "$
 expect "run-report: no queue run" "$(NONE=1 report pr 6 | tail -1)" "exit 3"
 expect "run-report: cannot read" "$(report 78 | tail -1)" "exit 3"
 
+# --- ci-paused.sh, against a fake gh that serves the variables of the repository and organization
+mkdir -p "$tmp/cp/bin" "$tmp/cp/new/.github/workflows" "$tmp/cp/old/.github/workflows" "$tmp/cp/none"
+cat > "$tmp/cp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+# $REPO_VARS and $ORG_VARS are "<name>=<value>" words, or FAIL: gh prints its error and fails.
+jqf=""; args="$*"
+while [ $# -gt 0 ]; do [ "$1" = --jq ] && jqf=$2; shift; done
+case "$args" in *organization-variables*) vars=${ORG_VARS:-} ;; *actions/variables*) vars=${REPO_VARS:-} ;; *) exit 9 ;; esac
+[ "$vars" = FAIL ] && { echo '{"message":"Not Found"}'; exit 1; }
+tr ' ' '\n' <<< "$vars" | jq -R 'select(length > 0) | split("=") | {name: .[0], value: .[1]}' \
+  | jq -s '{variables: .}' | jq -r "$jqf"
+SH
+chmod +x "$tmp/cp/bin/gh"
+for d in new old none; do git -C "$tmp/cp/$d" init -q; done
+cp "$root/plugins/personal-rules/templates/workflows/ci-go.yml" "$tmp/cp/new/.github/workflows/ci.yml"
+echo "name: CI" > "$tmp/cp/old/.github/workflows/ci.yml"
+paused() { # $1 the repository; the rest goes to the script
+  local d=$1; shift
+  (cd "$tmp/cp/$d" && PATH="$tmp/cp/bin:$PATH" bash "$root/plugins/personal-rules/scripts/ci-paused.sh" "$@" 2>&1; echo "exit $?") | joined_lines
+}
+expect "ci-paused: not set" "$(paused new)" "ci=running source=none exit 0"
+expect "ci-paused: other variables" "$(REPO_VARS="CI_PAUSED_X=on A=on" paused new)" "ci=running source=none exit 0"
+expect "ci-paused: by the repository" "$(REPO_VARS="A=b CI_PAUSED=on" paused new)" "ci=paused source=repository exit 0"
+expect "ci-paused: by the organization" "$(ORG_VARS="CI_PAUSED=On" paused new)" "ci=paused source=organization exit 0"
+expect "ci-paused: the repository's off wins" "$(REPO_VARS="CI_PAUSED=off" ORG_VARS="CI_PAUSED=on" paused new)" "ci=running source=none exit 0"
+expect "ci-paused: the repository's on wins" "$(REPO_VARS="CI_PAUSED=on" ORG_VARS="CI_PAUSED=off" paused new)" "ci=paused source=repository exit 0"
+expect "ci-paused: the owner is a person" "$(ORG_VARS=FAIL paused new)" "ci=running source=none exit 0"
+expect "ci-paused: GitHub cannot be asked" "$(REPO_VARS=FAIL paused new)" "ci=unknown source=none exit 0"
+expect "ci-paused: a CI that does not read it" "$(REPO_VARS="CI_PAUSED=on" paused old)" "ci=not-migrated source=repository exit 0"
+expect "ci-paused: no workflows" "$(REPO_VARS="CI_PAUSED=on" paused none)" "ci=running source=none exit 0"
+expect "ci-paused --notice: silent while CI runs" "$(paused new --notice)" "exit 0"
+expect "ci-paused --notice: silent without GitHub" "$(REPO_VARS=FAIL paused new --notice)" "exit 0"
+out=$(REPO_VARS="CI_PAUSED=on" paused new --notice)
+guide=$(grep -oE '[^ ]+/reference/ci-paused\.md' <<< "$out" || true)
+if [ -n "$guide" ] && [ -f "$guide" ]; then pass "ci-paused --notice: names the guide"; else fail "ci-paused --notice: names the guide" "$out"; fi
+expect "ci-paused --notice: a CI that does not read it" \
+  "$(REPO_VARS="CI_PAUSED=on" paused old --notice | grep -c 'does not read it yet')" 1
+
+# Every caller template, and this repository's own CI, starts nothing while CI is paused: the job that
+# all others need has the condition, and so has the result job, which would else run always.
+gate="vars.CI_PAUSED != 'on' || github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'"
+for f in "$root"/plugins/personal-rules/templates/workflows/ci-{android,cpp,generic,go,rust}.yml "$root/.github/workflows/ci.yml"; do
+  name=${f#"$root"/}
+  expect "pause: $name gates changes" "$(grep -A1 '^  changes:' "$f" | tail -1)" "    if: $gate"
+  expect "pause: $name gates the result" "$(grep -A3 '^  ci-result:' "$f" | tail -1)" \
+    "    if: always() && needs.changes.result != 'skipped'"
+  # Jobs without needs would start on their own.
+  expect "pause: $name has no other first job" \
+    "$(awk '/^jobs:/{j=1;next} j&&/^  [a-z-]+:$/{if(n!=""&&!d)print n; n=$1; d=0} j&&/^    needs:/{d=1} END{if(!d)print n}' "$f" | joined_lines)" "changes:"
+done
+
 # --- templates/workflows/queue-cleanup.yml: cancels only queue runs whose branch is gone
 step_script "$root/plugins/personal-rules/templates/workflows/queue-cleanup.yml" "name: Cancel abandoned runs" > "$tmp/qc.sh"
 mkdir -p "$tmp/qc/bin" && cat > "$tmp/qc/bin/gh" <<'SH'

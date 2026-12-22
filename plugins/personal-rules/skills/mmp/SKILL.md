@@ -73,6 +73,14 @@ build or test reads** (prose, docs, a skill) may leave the build to CI; say so i
 with `after`, whose point is checking the combination: then run the checks whatever changed. Stop
 on a failure: never merge a red branch.
 
+**CI may be paused.** In an established repository, run
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/ci-paused.sh"` (resolved like `wait-merged.sh`) here, whatever the
+session's start said. On `ci=paused`, nothing tests the change after this step: follow
+[reference/ci-paused.md](../../reference/ci-paused.md)
+(`${CLAUDE_PLUGIN_ROOT}/reference/ci-paused.md`) in place of the paragraph above, and put its section
+`Tested locally (CI is paused)` in the pull request's body. On `ci=unknown`, say so in the report, and
+look at the result of `CI result` in step 4b: a skipped one means paused.
+
 ## 4a. Stage `early`: merge locally and push
 
 1. `ExitWorktree` with `action: "keep"` (without that tool, run the next steps in the main checkout).
@@ -100,7 +108,8 @@ on a failure: never merge a red branch.
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wait-pr.sh" <n>` (without `${CLAUDE_PLUGIN_ROOT}`, resolve
    `../../scripts/wait-pr.sh` from this `SKILL.md`'s absolute path, not the repository root).
    It returns only when no check is pending, including checks that are not required and a
-   required check whose workflow has not started yet, and counts only the newest run of each
+   required check whose workflow has not started yet (with CI paused they are skipped at once, which
+   is no test: step 3 was), and counts only the newest run of each
    check (a run cancelled by a newer push or label can leave a stale failed `CI result` behind).
    - exit 0: every check finished, no required check failed, nothing blocks the merge. Go on, and
      report any check that is not required and failed (the output lists them under `failed:`).
@@ -144,7 +153,7 @@ check), `git fetch --prune`. Leave every other worktree alone.
 ## 6. Report
 
 One short message: the merge commit (and the pull request link), what was pushed, what was removed,
-and every check that did not run or did not pass. With `after`, also the awaited pull requests' merge
+and every check that did not run or did not pass; with CI paused, first what no system tested. With `after`, also the awaited pull requests' merge
 commits and whether master merged into the branch cleanly. In an established repository, if the last
 finished CI run on master failed (`gh run list --workflow ci.yml --branch master --status completed
 --limit 1 --json conclusion,url`), say so first: the other platforms are tested there. With

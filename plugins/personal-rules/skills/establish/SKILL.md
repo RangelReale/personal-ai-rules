@@ -19,7 +19,8 @@ The reference is [reference/features.md](../../reference/features.md)
    way (local `--no-ff` merge, push), since the protection does not exist yet.
 4. Wait for the first `CI` run on `master` to pass (`gh run watch`); the ruleset requires the
    required check (`ci-check` in the record, default `CI result`), so it must exist and be green
-   first. On a failure, stop and report it.
+   first. On a failure, stop and report it. When CI is paused (`CI_PAUSED`, reference, "Pausing CI"), no
+   push starts one: ask before starting it by hand (`gh workflow run ci.yml --ref master`).
 5. Show the user the ruleset from [templates/github/ruleset-master.json](../../templates/github/ruleset-master.json)
    (`${CLAUDE_PLUGIN_ROOT}/templates/github/ruleset-master.json`)
    with `ci-check` filled in (pull requests only, that check required and up to date, no force

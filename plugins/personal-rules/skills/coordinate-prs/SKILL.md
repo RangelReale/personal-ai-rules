@@ -72,6 +72,9 @@ A session that is busy reads it later: do not wait for a reply that the next ste
 Right before, for each one:
 
 - The head is the commit that its session called final, the checks passed, and it merges cleanly.
+- **CI paused** (`bash "${CLAUDE_PLUGIN_ROOT}/scripts/ci-paused.sh"` says `ci=paused`): passed checks
+  tested nothing, and neither will the queue. Merge one at a time, each after its session merged master
+  in and tested the result as `${CLAUDE_PLUGIN_ROOT}/reference/ci-paused.md` says.
 - After a conflict was resolved: the branch still changes only its own files, and both sides' changes
   are there (`git diff origin/master...<head>`).
 - `gh pr merge <n> --merge --match-head-commit <commit>`, with `--auto` while its checks still run.

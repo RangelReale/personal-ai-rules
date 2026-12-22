@@ -7,7 +7,11 @@ disable-model-invocation: true
 
 # Release
 
-1. Read `.github/personal-rules.yml` (stage, language, features). Find the last version from the
+1. Read `.github/personal-rules.yml` (stage, language, features). With `ci`, run
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/ci-paused.sh"` (resolved as in step 3): on `ci=paused` the
+   release still tests everything on the tag, but nothing did before it. So first test `master` as
+   [reference/ci-paused.md](../../reference/ci-paused.md)
+   (`${CLAUDE_PLUGIN_ROOT}/reference/ci-paused.md`) says; a failure stops the release here. Find the last version from the
    latest `v*` tag (`git describe --tags --abbrev=0 --match 'v[0-9]*'`), or `0.0.0`.
 2. Work out the new version from the argument; with no argument, ask (patch / minor / major /
    exact), showing the fragments in `changelog.d/` to help choose. With `ci`, if the newest finished
