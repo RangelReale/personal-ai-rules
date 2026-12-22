@@ -78,6 +78,8 @@ and on master (without macOS when the merge queue built the commit; a daily run 
 platform code in files of its own, so `platforms` can tell; `/personal-rules:split-platforms` moves
 what sits in shared files. Never add a job that runs another platform on every pull request;
 `ci-mode: full` in the record (`/personal-rules:ci-mode full`) does that when the user wants it.
+With `ci-mode: linux-first`, the queue and master run only that quick tier too, and every platform runs
+once a day: fix what the daily run finds first, in one pull request.
 
 **The label `ci:full` is rarely worth it.** It builds macOS (a macOS minute costs about ten Linux
 ones in a private repository), and the merge queue builds every platform anyway. Add it only to a

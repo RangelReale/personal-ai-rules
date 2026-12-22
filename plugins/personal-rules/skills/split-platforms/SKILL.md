@@ -66,6 +66,6 @@ language skill of each part you change; it holds that language's pattern.
    compiled, not as a broken move.
 8. Merge by the repository's stage (`/personal-rules:mmp`). A pull request that changes `ci.yml`
    runs every platform, so its CI compiles what you could not; otherwise, without a merge queue
-   (which builds every platform anyway), add the label `ci:full`.
+   (which builds every platform anyway, except with `ci-mode: linux-first`), add the label `ci:full`.
 9. Report: what moved where, the `platforms` lines, the commands that passed, and plainly which
    platforms were not compiled locally (they are checked only by CI).

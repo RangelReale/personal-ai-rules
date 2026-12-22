@@ -183,6 +183,38 @@ mq && printf 'ci-mode: full\n' >> .github/personal-rules.yml && echo more >> src
 expect "refresh: ci-mode full still builds only macOS" "$(REFRESH=true EVENT=workflow_dispatch GITHUB_REF=refs/heads/master OUT=$R classify)" \
   'code true false [] [] ["macos"] false'
 
+# ci-mode: linux-first: Linux everywhere, the others for their own code, and everything once a day.
+lf() { mkdir -p .github && printf 'merge-queue: %s\nci-mode: linux-first  # Linux first\n' "${1:-true}" > .github/personal-rules.yml; }
+Q=refs/heads/gh-readonly-queue/master/pr-1-abc
+for ev in pull_request merge_group; do
+  lf && echo more >> src/main.rs && git add -A && git commit -qm l1
+  expect "linux-first: shared code, $ev" "$(EVENT=$ev GITHUB_REF=$Q OUT=$T classify)" 'true true [] [] ["linux"] false'
+  lf && echo x > src/tray_windows.rs && git add -A && git commit -qm l2
+  expect "linux-first: one platform's code, $ev" "$(EVENT=$ev GITHUB_REF=$Q OUT=$T classify)" 'true false [] [] ["linux","windows"] false'
+  lf && sed -i 's/0.4.1/0.4.2/' Cargo.lock && git add -A && git commit -qm l3
+  expect "linux-first: a lockfile, $ev" "$(EVENT=$ev GITHUB_REF=$Q OUT=full classify)" true
+done
+lf && echo doc >> README.md && git add -A && git commit -qm l4
+expect "linux-first: docs in the queue build nothing" "$(EVENT=merge_group GITHUB_REF=$Q OUT="kind\|$T" classify)" 'docs false false [] [] [] false'
+lf && echo more >> src/main.rs && git add -A && git commit -qm l5
+expect "linux-first: ci:full still runs everything" "$(FULL_LABEL=true OUT=$T classify)" "$all"
+for queue in true false; do
+  lf $queue && mkdir -p src/apple && echo x > src/apple/a.rs && echo more >> src/main.rs && git add -A && git commit -qm l6
+  expect "linux-first: a push to master is Linux only (queue: $queue)" \
+    "$(EVENT=push BEFORE=$base GITHUB_REF=refs/heads/master OUT=$T classify)" 'true true [] [] ["linux"] false'
+  lf $queue && echo more >> src/main.rs && git add -A && GIT_COMMITTER_DATE="$old" git commit -qm l7
+  echo more >> src/main.rs && git add -A && git commit -qm l7b
+  expect "linux-first: the daily run tests everything (queue: $queue)" \
+    "$(REFRESH=true EVENT=schedule GITHUB_REF=refs/heads/master OUT=$T classify)" "$all"
+  lf $queue && echo more >> src/main.rs && git add -A && GIT_COMMITTER_DATE="$old" git commit -qm l8
+  expect "linux-first: a day with nothing new builds nothing (queue: $queue)" \
+    "$(REFRESH=true EVENT=schedule GITHUB_REF=refs/heads/master OUT=kind classify)" docs
+done
+lf && echo more >> src/main.rs && git add -A && git commit -qm l9
+expect "linux-first: a run by hand tests everything" "$(EVENT=workflow_dispatch GITHUB_REF=refs/heads/master OUT=$T classify)" "$all"
+lf && echo more >> src/main.rs && git add -A && git commit -qm l10
+expect "linux-first: a release tag tests everything" \
+  "$(EVENT=push BEFORE=0000000000000000000000000000000000000000 GITHUB_REF=refs/tags/v1.0.0 OUT=$T classify)" "$all"
 # --- go-ci, rust-ci, cpp-ci: the quick matrix plus the platforms whose code changed
 for w in go-ci rust-ci cpp-ci; do
   step_script "$W/$w.yml" "- id: matrix" > "$tmp/$w.sh"
