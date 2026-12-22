@@ -22,6 +22,10 @@ name: changes
 # platforms=[every runner platform but `skip-after-queue`], and no component in `skip-after-queue`:
 # Linux and Windows build again (cheap, and it keeps their caches fresh), macOS does not. A daily
 # run with `refresh` true builds those platforms instead, to keep their caches fresh.
+# `ci-mode: linux-first` in .github/personal-rules.yml: Linux on every run, and another platform only
+# when its own code or a path of `full` changed, in the merge queue too; a push to the default branch
+# builds only Linux. The daily run (`refresh`) then tests everything, with or without a merge queue,
+# when code reached the default branch that day.
 # To test everything: the pull request label `ci:full` (that pull request), or `ci-mode: full` in
 # .github/personal-rules.yml (every run). Both turn every output on for a code change; documentation
 # and version-only changes still build nothing. `ci:full` builds macOS (about ten Linux minutes for
@@ -223,9 +227,11 @@ jobs:
           if [ "$EVENT" = push ] && [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ]; then default_push=true; fi
 
           # Test everything: asked for this pull request, or for the whole repository.
-          ci_mode=$(sed -n "s/^ci-mode:[[:space:]]*[\"']\{0,1\}\([a-z]*\).*/\1/p" .github/personal-rules.yml 2>/dev/null | head -1 || true)
+          ci_mode=$(sed -n "s/^ci-mode:[[:space:]]*[\"']\{0,1\}\([a-z-]*\).*/\1/p" .github/personal-rules.yml 2>/dev/null | head -1 || true)
           everything=false
           if [ "$FULL_LABEL" = true ] || [ "$ci_mode" = full ]; then everything=true; fi
+          linux_first=false
+          if [ "$ci_mode" = linux-first ]; then linux_first=true; fi
 
           # With a merge queue, a push to the default branch brings a commit the queue built on every
           # platform: it skips `skip-after-queue`, which a daily refresh run builds instead.
@@ -235,7 +241,8 @@ jobs:
           after_queue=false refreshing=false nothing=false
           if [ "$queue" = true ] && [ -n "$skip" ] && [ "$default_push" = true ]; then after_queue=true; fi
           if [ "$REFRESH" = true ]; then
-            if [ "$queue" = true ] && [ -n "$skip" ] && [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ]; then
+            if [ "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH" ] \
+                && { [ "$linux_first" = true ] || { [ "$queue" = true ] && [ -n "$skip" ]; }; }; then
               refreshing=true
               # A daily run builds what reached the default branch since the one before; a manual one
               # builds in any case.
@@ -314,18 +321,27 @@ jobs:
           while IFS= read -r c; do
             if [ -n "$c" ] && grep -qxF -- "$c" <<< "$platforms"; then components=$(printf '%s\n%s' "$components" "$c"); fi
           done <<< "$(names "$PATH_COMPONENTS")"
+          if [ "$linux_first" = true ]; then
+            # Linux always, also where the quick tier is empty; the daily run tests everything.
+            if [ "$refreshing" = true ]; then everything=true
+            elif [ "$default_push" = true ]; then
+              full=false platforms=linux
+              components=$(grep -vxF -- "$skip" <<< "$components" || true)
+            elif [ "$full" = false ]; then platforms=$(printf '%s\nlinux' "$platforms")
+            fi
           # A merge queue run is the last one before the merge, so it tests every platform.
-          if [ "$default_push" = true ] || [ "$EVENT" = merge_group ]; then full=true; fi
+          elif [ "$default_push" = true ] || [ "$EVENT" = merge_group ]; then full=true
+          fi
           if [ "$everything" = true ]; then
             main=true shared=true full=true
             components=$(names "$PATH_COMPONENTS") groups=$(names "$PATH_GROUPS") platforms=$(names "$PATH_PLATFORMS")
           fi
-          if [ "$after_queue" = true ]; then
+          if [ "$after_queue" = true ] && [ "$linux_first" = false ]; then
             full=false
             platforms=$(grep -vxF -- "$skip" <<< "$runners" || true)
             components=$(grep -vxF -- "$skip" <<< "$components" || true)
           fi
-          if [ "$refreshing" = true ]; then
+          if [ "$refreshing" = true ] && [ "$linux_first" = false ]; then
             shared=false full=false components="" groups=""
             platforms=$(grep -xF -- "$skip" <<< "$runners" || true)
           fi
@@ -348,7 +364,8 @@ jobs:
           {
             echo "### Changes"
             echo "kind: \`$kind\` · main code: \`$main\` · components: \`$components_json\` · groups: \`$groups_json\` · platforms: \`$platforms_json\` · full matrix: \`$full\`"
-            if [ "$after_queue" = true ]; then echo "The merge queue built this commit: no ${skip//$'\n'/ } here."; fi
-            if [ "$refreshing" = true ]; then echo "Cache refresh of ${skip//$'\n'/ }${base:+ (changes since ${base:0:7})}."; fi
+            if [ "$linux_first" = true ]; then echo "ci-mode: linux-first."
+            elif [ "$after_queue" = true ]; then echo "The merge queue built this commit: no ${skip//$'\n'/ } here."
+            elif [ "$refreshing" = true ]; then echo "Cache refresh of ${skip//$'\n'/ }${base:+ (changes since ${base:0:7})}."; fi
           } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
           echo "Changes: kind=$kind main=$main components=$components_json groups=$groups_json platforms=$platforms_json full=$full"

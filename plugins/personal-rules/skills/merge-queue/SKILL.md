@@ -26,7 +26,7 @@ whether to change anything.
    to `.github/workflows/`, which cancels the runs the queue abandons, commit
    (`ci: turn on the merge queue`) and merge it with `/personal-rules:mmp`, the
    usual way, while the ruleset has no queue yet. Without the trigger, the queue waits for a
-   `CI result` that never comes. The queue's runs test every platform (reference, "Tiered CI"), and
+   `CI result` that never comes. The queue's runs test every platform (reference, "Tiered CI"; not with `ci-mode: linux-first`), and
    the pushes to `master` after them then skip macOS, which a daily run refreshes: that needs
    `changes.yml` pinned at v0.22.0 or newer and the template's `schedule` with `refresh` (reference,
    `ci`, "macOS refresh"), so raise an older ref and add the schedule here. A `custom` CI must run
@@ -42,11 +42,12 @@ whether to change anything.
      branches need not be up to date).
    - `off`: remove the `merge_queue` rule, and set `strict_required_status_checks_policy` back to
      `true`.
+   With `ci-mode: linux-first` in the record, use `min_entries_to_merge` 1 instead of the template's.
    Show the user the changed rules and the queue's parameters, as a table of the current value
    (if any), the template's and what each does (reference, "Merge queue"): two pull requests built
    at once, each on top of the ones before it, and those behind a failure built again; a group
    waits up to ten minutes for a second pull request so both merge as one push and `master` runs CI
-   once; up to five merged together when the newest commit passes; merge commits. Say plainly that
+   once; up to five merged together when each of them passes; merge commits. Say plainly that
    GitHub still builds every queued pull request on its own: grouping saves runs on `master` and
    builds thrown away after a failure, not the queue build of each pull request. Ask for a yes.
    Only then:

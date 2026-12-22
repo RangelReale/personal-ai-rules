@@ -94,7 +94,8 @@ on a failure: never merge a red branch.
    minute costs about ten Linux ones in a private repository). Add it only when the change can
    break another platform unseen: platform conditions inside shared files (`#[cfg(windows)]`,
    `#ifdef`, `runtime.GOOS`), an FFI surface, a path or process API. Never by default or out of
-   caution, and not with `merge-queue: true`, whose runs test them all.
+   caution, and not with `merge-queue: true`, whose runs test them all unless the record has
+   `ci-mode: linux-first`.
 3. Wait, in the background, after the last push:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wait-pr.sh" <n>` (without `${CLAUDE_PLUGIN_ROOT}`, resolve
    `../../scripts/wait-pr.sh` from this `SKILL.md`'s absolute path, not the repository root).
@@ -146,7 +147,8 @@ One short message: the merge commit (and the pull request link), what was pushed
 and every check that did not run or did not pass. With `after`, also the awaited pull requests' merge
 commits and whether master merged into the branch cleanly. In an established repository, if the last
 finished CI run on master failed (`gh run list --workflow ci.yml --branch master --status completed
---limit 1 --json conclusion,url`), say so first: the other platforms are tested there. Send a push notification when the wait was long.
+--limit 1 --json conclusion,url`), say so first: the other platforms are tested there. With
+`ci-mode: linux-first`, only its daily run tests them: look at that one too (add `--event schedule`). Send a push notification when the wait was long.
 
 ## When the run stops early
 

@@ -23,6 +23,7 @@ release-environment: release     # environment with the signing secrets; '' = re
 custom: []            # features whose workflow the repository writes itself: ci, release
 ci-check: CI result   # the check branch protection requires (default `CI result`)
 ci-mode: tiered       # tiered (default): pull requests run a quick CI | full: every run tests everything
+                      # | linux-first: the merge queue and master are quick too, everything runs daily
 merge-queue: false    # established only: pull requests merge through GitHub's merge queue
 components:           # other parts, each in its own folder, built on the main code
   - name: android
@@ -207,6 +208,24 @@ Documentation and version-only changes build nothing on any of these except the 
   it from the record, so the workflows stay as they are. `check` reports it as `ℹ️ ci  mode: full`,
   never as `differs`. The push to `master` after the merge queue still skips macOS: the queue built
   that commit.
+- **Linux first:** `ci-mode: linux-first` in the record, set by `/personal-rules:ci-mode linux-first`,
+  only when the user asks. For a repository with many merges, where the queue waits for macOS and
+  rarely finds anything there. It needs `changes.yml` at v0.23.0 or newer (an older one reads it as
+  `tiered`), which reads the record, so the workflows stay as they are:
+  | Run | What it tests |
+  |---|---|
+  | Pull request, merge queue | Linux; a platform or component whose own code changed; everything for a workflow, toolchain pin, lockfile, `full-paths` or the label `ci:full` |
+  | Push to the default branch | Linux |
+  | Daily (`schedule` with `refresh`), with or without the queue | every platform and component, when code reached `master` that day |
+  | By hand (`gh workflow run ci.yml --ref master`), release tag | everything |
+
+  The cost: what only another platform finds in shared code is on `master` for up to a day, and a
+  daily run that failed is not repeated until new code arrives. So it is fixed first, in one pull
+  request, and a release runs everything by hand before its tag. The template's title "Cache refresh"
+  is this daily run. With the merge queue, its ruleset must have `ALLGREEN`, and
+  `min_entries_to_merge` 1 (a run on `master` is cheap here, so a lone pull request need not wait).
+  `check` reports the mode as `ℹ️ ci  mode: linux-first`, never as `differs`; a missing daily
+  `schedule` is `differs`, as nothing else then tests the other platforms.
 - **Test everything once:** the label `ci:full` on the pull request (every path rule is off for it),
   or `gh workflow run ci.yml --ref <branch>`; see the cost above.
 - **With the merge queue, the quick tier may be empty,** when the user wants shorter waits: the queue
@@ -494,15 +513,16 @@ switches it and sets `merge-queue` in the record (default `false`).
   | `min_entries_to_merge` | 2 | pull requests queued close together merge as one push, so `master` runs CI once for them |
   | `min_entries_to_merge_wait_minutes` | 10 | how long the queue waits for that second one: a lone pull request merges at most this much later |
   | `max_entries_to_merge` | 5 | up to five merged together |
-  | `grouping_strategy` | `HEADGREEN` | the group merges when its newest commit passes |
+  | `grouping_strategy` | `ALLGREEN` | every pull request of the group must pass. With `HEADGREEN` the newest one alone decides, and CI builds only what each one changed: a change to documents behind a broken one would merge both |
   | `merge_method` | `MERGE` | merge commits |
   GitHub builds every queued pull request on its own (on top of those ahead of it): grouping never
   merges two queue builds into one. What it saves is the runs on `master` after the merge, and the
   builds a failure throws away. Other values are `differs` only when they build more at once
-  (`max_entries_to_build` above 2) or merge each pull request alone (`min_entries_to_merge` 1);
+  (`max_entries_to_build` above 2), merge each pull request alone (`min_entries_to_merge` 1, which
+  is right with `ci-mode: linux-first`) or let the newest one decide (`HEADGREEN`);
   `check` reports them, and `/personal-rules:merge-queue on` sets them. The CI workflow runs on `merge_group` (the
   templates do; a `custom` CI needs the trigger), with every platform: the queue closes the gap that
-  tiered CI leaves.
+  tiered CI leaves (not with `ci-mode: linux-first`, which leaves it to the daily run).
   `.github/workflows/queue-cleanup.yml` equals `templates/workflows/queue-cleanup.yml`: after a
   failure GitHub lets the old runs of the entries behind it go on, and this cancels them.
 - `merge-queue: false`, or no key: no `queue-cleanup.yml`, no `merge_queue` rule, and `strict_required_status_checks_policy`
