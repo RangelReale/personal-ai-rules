@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-22
+
+### Added
+
+- `/personal-rules:ci-pause on|off [org | repository ...]` pauses CI with the Actions variable
+  `CI_PAUSED`, for some repositories or a whole organization. No runner starts, so it works with no
+  minutes left; pull requests and the merge queue go on, and a release still tests everything. Sessions
+  are told at their start and test everything they can locally, Linux in Docker included. A repository
+  obeys once `/personal-rules:check ci` has added the condition to its `ci.yml`.
+
 ## [1.0.0] - 2026-12-22
 
 ### Changed
