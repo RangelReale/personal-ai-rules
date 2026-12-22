@@ -18,9 +18,12 @@ Pull requests, the ruleset and the merge queue work as usual. What changes is wh
 3. **Run each one here**, with the repository's own commands (its `CLAUDE.md`, a section "When CI is
    paused" there first, then its Taskfile, then the language skill's "Check a change"):
    - this system: format, lint, the full build and all the tests;
-   - Linux, from Windows or macOS: the repository's container or task, else the language's official
-     image with Docker, else WSL. A rule that keeps the Linux run or the sanitizers out of the routine
-     because CI does them does not hold while CI is paused;
+   - **Linux in Docker, always when Docker is there** (`docker info`; installed but not running: start
+     it, and wait until it answers), also when the tests passed on this system: the full build and all
+     the tests, with the repository's container or task, else the language's official image and the
+     source mounted read-only. Without Docker, WSL; without either, Linux goes on the list of what was
+     not tested. A rule that keeps the Linux run or the sanitizers out of the routine because CI does
+     them does not hold while CI is paused;
    - another system: a computer that `CLAUDE.local.md` says you can reach; else what checks it from
      here (`cargo check --target`, `GOOS=darwin go vet ./...`, `clang-cl`);
    - components, such as an Android app: their own tests, lint and build;
