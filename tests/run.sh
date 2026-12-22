@@ -111,6 +111,28 @@ echo doc >> README.md && git add -A && git commit -qm mqdoc
 expect "merge queue: docs only, no build" "$(EVENT=merge_group GITHUB_REF=refs/heads/gh-readonly-queue/master/pr-1-abc OUT='kind\|full' classify)" 'docs false'
 echo more >> src/main.rs && git add -A && git commit -qm mqcode
 expect "merge queue: code, full matrix" "$(EVENT=merge_group GITHUB_REF=refs/heads/gh-readonly-queue/master/pr-1-abc OUT='kind\|full' classify)" 'code true'
+# A stale base.sha: $base is older than the master that GitHub merged the pull request into, and
+# another pull request changed the Android app and a workflow in between.
+# stale_merge <name>: merges what is staged, as a pull request made from $base, into that newer master.
+stale_merge() {
+  git commit -qm "$1" && git branch -qf pr && git reset -q --hard "$base"
+  mkdir -p .github/workflows && echo x > .github/workflows/ci.yml && echo other >> apps/android/build.gradle.kts
+  git add -A && git commit -qm "other pull request"
+  git merge -q --no-ff -m "merge $1" pr && git branch -qD pr
+}
+S='kind\|main\|components\|full'
+echo more >> src/main.rs && git add -A && stale_merge code
+expect "stale base: only the pull request's own files" "$(OUT=$S classify)" 'code true [] false'
+echo doc >> README.md && git add -A && stale_merge doc
+expect "stale base: docs only" "$(OUT=$S classify)" 'docs false [] false'
+sed -i 's/"1.0.0"/"1.1.0"/' Cargo.toml Cargo.lock && git add -A && stale_merge version
+expect "stale base: version only" "$(OUT=$S classify)" 'version false [] false'
+echo more >> src/main.rs && git add -A && stale_merge queue
+expect "merge queue: the whole group since its base" \
+  "$(EVENT=merge_group GITHUB_REF=refs/heads/gh-readonly-queue/master/pr-1-abc OUT='main\|components' classify)" 'true ["android"]'
+echo more >> src/main.rs && git add -A && stale_merge target
+expect "pull_request_target: a merge at the base's tip keeps base.sha" \
+  "$(EVENT=pull_request_target GITHUB_REF=refs/heads/master OUT='main\|components' classify)" 'true ["android"]'
 # Tiered CI: one platform's own code, the label ci:full and ci-mode: full. T prints the outputs in
 # the order main, shared, components, groups, platforms, full.
 T='main\|shared\|components\|groups\|platforms\|full'
