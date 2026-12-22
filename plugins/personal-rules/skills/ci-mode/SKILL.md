@@ -37,5 +37,5 @@ risky change in shared code: it builds macOS, and the merge queue builds every p
    changes still build nothing. For `full`, say what it costs: every pull request waits for the
    slowest platform, and macOS jobs queue across all the account's
    repositories. For `linux-first`, say that a break on another platform can be on `master` for up to a
-   day, that the daily run's failures are fixed first, and that a release runs everything by hand
-   before its tag.
+   day, that the daily run's failures are fixed first, and that a release tests everything on its
+   tag before it publishes.

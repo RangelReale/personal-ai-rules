@@ -32,11 +32,10 @@ disable-model-invocation: true
    `gh pr create --title "chore(release): v<version>"`, wait for the required check (`ci-check`,
    default `CI result`; version-only, so it is quick), `gh pr merge --merge`. With
    `merge-queue: true`, that queues it: wait with `scripts/wait-queue.sh <n>` as `mmp` does.
-   With `ci-mode: linux-first`, nothing has tested the other platforms since the daily run: before
-   tagging, `gh workflow run ci.yml --ref master` and wait for it to pass.
-6. Update the main checkout (`git pull --ff-only`), then tag the merge commit on `master` and push
-   only the tag:
-   `git tag -a v<version> -m "v<version>" && git push origin v<version>`.
+6. Tag at once, with no CI run of its own first, in any `ci-mode`: the release tests every platform on
+   the tag. Update the main checkout (`git pull --ff-only`), then tag the version change's own merge
+   commit by its hash, as `master` may have moved on, and push only the tag:
+   `git tag -a v<version> <merge commit> -m "v<version>" && git push origin v<version>`.
 7. With `ci`, the release runs the full CI on the tag before it publishes; a platform that fails there
    stops it (fix it on `master` and release the next version; re-run only a flaky job).
    Watch the `Release` run (`gh run watch`), then report the release URL
