@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-23
+
+### Added
+
+- With an integration branch, `CI result` fails on a pull request into `master` that is not a promotion, so
+  nothing gets there by mistake. You can let an urgent fix through with the label `hotfix`, which agents never add. It needs `changes.yml` at
+  this version.
+
 ## [1.2.0] - 2026-12-23
 
 ### Added
