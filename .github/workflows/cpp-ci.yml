@@ -2,7 +2,8 @@ name: cpp-ci
 
 # C++/Qt/CMake checks: download Qt with the project's setup script, then configure, build and test
 # with CMake presets. Tests run through ctest, which sets the offscreen Qt platform. ccache keeps
-# compiled objects between runs; only runs on the default branch save its cache.
+# compiled objects between runs; only runs on the default branch save its cache, or every run when
+# the repository has an integration branch (`save-cache`).
 on:
   workflow_call:
     inputs:
@@ -62,6 +63,14 @@ on:
         description: Files whose hash keys the Qt cache (the scripts that pin the Qt version)
         type: string
         default: scripts/setup.*
+      save-cache:
+        description: >-
+          Which runs save the ccache cache: 'default-branch', so that pull requests do not evict it;
+          'always'; or 'auto', which is 'always' with `integration-branch` in
+          .github/personal-rules.yml, else 'default-branch'. With an integration branch nothing runs
+          on the default branch, and a promotion's next run reads what its last one compiled
+        type: string
+        default: auto
 
 permissions:
   contents: read
@@ -121,6 +130,16 @@ jobs:
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
 
+      # With an integration branch in the record, only promotions and releases run CI, which changes who
+      # may write and read caches below.
+      - name: Integration branch
+        id: record
+        shell: bash
+        run: |
+          on=false
+          if grep -qE "^integration-branch:[[:space:]]*[\"']?[A-Za-z0-9._/-]" .github/personal-rules.yml 2>/dev/null; then on=true; fi
+          echo "integration=$on" >> "$GITHUB_OUTPUT"
+
       - name: Cache Qt
         uses: actions/cache@v6
         with:
@@ -137,8 +156,8 @@ jobs:
           key: ${{ matrix.cache || matrix.os }}-${{ matrix.preset }}
           max-size: 500M
           # The default branch saves it: its pushes, and the daily refresh of the platforms a push
-          # after the merge queue skips (changes.yml, `refresh`).
-          save: ${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' }}
+          # after the merge queue skips (changes.yml, `refresh`). With an integration branch, every run.
+          save: ${{ inputs.save-cache == 'always' || (inputs.save-cache == 'auto' && steps.record.outputs.integration == 'true') || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' }}
 
       - name: Configure
         shell: bash

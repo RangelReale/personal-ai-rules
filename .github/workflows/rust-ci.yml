@@ -46,6 +46,14 @@ on:
         description: apt packages to install on Linux runners (space separated)
         type: string
         default: ''
+      save-cache:
+        description: >-
+          Which runs save the cargo cache: 'default-branch', so that pull requests do not evict it;
+          'always'; or 'auto', which is 'always' with `integration-branch` in
+          .github/personal-rules.yml, else 'default-branch'. With an integration branch nothing runs
+          on the default branch, and a promotion's next run reads what its last one compiled
+        type: string
+        default: auto
 
 permissions:
   contents: read
@@ -104,10 +112,21 @@ jobs:
       - name: Toolchain
         run: rustup toolchain install --no-self-update
 
-      # Only master saves the cache, so branches don't evict each other's.
+      # With an integration branch in the record, only promotions and releases run CI, which changes who
+      # may write and read caches below.
+      - name: Integration branch
+        id: record
+        shell: bash
+        run: |
+          on=false
+          if grep -qE "^integration-branch:[[:space:]]*[\"']?[A-Za-z0-9._/-]" .github/personal-rules.yml 2>/dev/null; then on=true; fi
+          echo "integration=$on" >> "$GITHUB_OUTPUT"
+
+      # Only master saves the cache, so branches don't evict each other's; with an integration branch,
+      # every run.
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' }}
+          save-if: ${{ inputs.save-cache == 'always' || (inputs.save-cache == 'auto' && steps.record.outputs.integration == 'true') || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' }}
 
       - name: cargo fmt
         if: runner.os == 'Linux'
