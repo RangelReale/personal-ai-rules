@@ -31,6 +31,8 @@ name: changes
 # tests Linux and the components whose own code changed, without those in `skip-after-queue`, and
 # another platform only when a label asks for it. A push to the default branch and the daily run are
 # as with `ci-mode: linux-first`.
+# The default branch then takes pull requests only from `promote/` branches, or with the label `hotfix`:
+# this job fails on any other, and `CI result` with it.
 # The pull request label `ci:<name>` adds one platform (ci:windows, ci:macos, ci:linux) or one component
 # (ci:ios) to what a pull request tests, in every mode. Documentation still builds nothing.
 # To test everything: the pull request label `ci:full` (that pull request), or `ci-mode: full` in
@@ -150,6 +152,28 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      # With `integration-branch` in the record. GitHub has no rule for the branch that a pull request
+      # comes from. A fork can name its branch as it likes, so only this repository's count.
+      - name: Only promotions reach the default branch
+        if: >-
+          github.event_name == 'pull_request'
+          && github.event.pull_request.base.ref == github.event.repository.default_branch
+        shell: bash
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          HOTFIX: ${{ contains(github.event.pull_request.labels.*.name, 'hotfix') }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          integration=$(sed -n "s/^integration-branch:[[:space:]]*[\"']\{0,1\}\([A-Za-z0-9._/-]*\).*/\1/p" .github/personal-rules.yml 2>/dev/null | head -1 || true)
+          if [ -z "$integration" ] || [ "$HOTFIX" = true ]; then exit 0; fi
+          if [ "$SAME_REPO" = true ] && [[ "$HEAD_REF" == promote/* ]]; then exit 0; fi
+          msg="Pull requests go into $integration, not $DEFAULT_BRANCH: change the base branch, then push or add a label to test it again. /personal-rules:promote brings $integration to $DEFAULT_BRANCH. For an urgent fix, the repository's owner can add the label hotfix; an agent must not."
+          echo "::error::$msg"
+          echo "$msg" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          exit 1
 
       - id: classify
         shell: bash

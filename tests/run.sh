@@ -283,6 +283,22 @@ for off in "''" '# next'; do
   expect "integration: off ($off)" "$(OUT=$T classify)" 'true true [] [] [] false'
 done
 
+# --- changes.yml: with an integration branch, the default branch takes only promotions and hotfixes
+step_script "$W/changes.yml" "name: Only promotions reach" > "$tmp/only.sh"
+mkdir -p "$tmp/only/.github"
+only() { # $1 the record's line, $2 head branch, $3 same repository, $4 hotfix label; prints the exit code
+  echo "$1" > "$tmp/only/.github/personal-rules.yml"
+  (cd "$tmp/only" && HEAD_REF=$2 SAME_REPO=$3 HOTFIX=$4 DEFAULT_BRANCH=master bash "$tmp/only.sh" > out 2>&1; echo $?)
+}
+N='integration-branch: next  # batches'
+expect "only promotions: a work branch is refused" "$(only "$N" fix-x true false)" 1
+expect "only promotions: the refusal says what to do" "$(grep -c '^::error::Pull requests go into next, not master' "$tmp/only/out")" 1
+expect "only promotions: the integration branch itself is refused" "$(only "$N" next true false)" 1
+expect "only promotions: a promotion passes" "$(only "$N" promote/2026-01-02 true false)" 0
+expect "only promotions: a fork's promote/ branch is refused" "$(only "$N" promote/x false false)" 1
+expect "only promotions: the label hotfix passes" "$(only "$N" fix-x true true)" 0
+expect "only promotions: without an integration branch" "$(only 'stage: established' fix-x true false)" 0
+
 # --- go-ci, rust-ci, cpp-ci: the quick matrix plus the platforms whose code changed
 for w in go-ci rust-ci cpp-ci; do
   step_script "$W/$w.yml" "- id: matrix" > "$tmp/$w.sh"

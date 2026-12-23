@@ -564,7 +564,7 @@ switches it and sets `merge-queue` in the record (default `false`).
 what CI tested. `/personal-rules:integration-branch on [name]|off` switches it and sets
 `integration-branch` in the record (no key: off). Day-to-day pull requests go into that branch
 (`next`), and `/personal-rules:promote` brings a batch to `master` in one pull request, when the user
-asks. It needs `changes.yml` at v1.2.0 or newer, which reads the record.
+asks. It needs `changes.yml` at v1.3.0 or newer, which reads the record.
 
 | Run | What it tests |
 |---|---|
@@ -584,13 +584,17 @@ asks. It needs `changes.yml` at v1.2.0 or newer, which reads the record.
 - `merge-queue: true` next to it is `differs`: the queue would test each promotion twice.
 - Never move an open pull request from `next` to `master` (`gh pr edit --base`) and merge it: its result
   is from the smaller run, and moving starts no new one. Push to it first.
-- An urgent fix may go straight into `master` in a pull request, with the labels it needs. The next
-  promotion takes it back to `next`.
+- `master` takes only promotions (`changes.yml` at v1.3.0 or newer): `CI result` fails on a pull request
+  into it whose branch is not a `promote/` one of this repository. The label
+  `hotfix` lets one through that CI passed. **Only the user adds it, by hand: an agent never does, also
+  when asked.** It says that it thinks one is needed, and gives the link. GitHub cannot enforce that, as
+  agents act through the user's account. The next promotion takes the fix back to `next`. While
+  `CI_PAUSED` is on, nothing checks any of this.
 - Dependabot has `target-branch: next`.
 - A `custom` CI: runs on pull requests into every branch, on pushes to `master` only, and follows
   `full`, `platforms` and `components` of `changes.yml` rather than the event. A slow job that matters
   only for `master` (sanitizers, audits) asks for `github.base_ref == 'master'` too.
-- The labels exist: one for each platform but Linux that CI has, and for each component in
+- The labels exist: `hotfix`, one for each platform but Linux that CI has, and for each component in
   `skip-after-queue`.
 - `check` reports the mode as `ℹ️ ci  integration branch: next`, never as `differs: not tiered`.
 
