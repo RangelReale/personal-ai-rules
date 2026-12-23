@@ -3,7 +3,9 @@ name: changelog-check
 # On a pull request, checks the changelog fragments in changelog.d/:
 # - each fragment is named <name>.<type>.md with a Keep a Changelog type and is not empty;
 # - CHANGELOG.md changes only together with removed fragments (a release); adding it (setting up
-#   the changelog) is allowed.
+#   the changelog) is allowed. With `integration-branch` in .github/personal-rules.yml, a new version
+#   in it is a release too: a fragment added and removed since the last promotion was never on the
+#   default branch, so its removal does not show.
 # A pull request without a fragment passes: whether a change needs one is for the author to judge.
 # Without a changelog.d/ folder there is nothing to check, so callers can always include this job.
 on:
@@ -56,7 +58,12 @@ jobs:
             BASE=$(git rev-parse 'HEAD^1')
           fi
           removed=$(git diff --name-only --diff-filter=D "$BASE" HEAD -- changelog.d/ || true)
-          if git diff --quiet --diff-filter=M "$BASE" HEAD -- CHANGELOG.md; then :; elif [ -z "$removed" ]; then
+          versions() { git show "$1:CHANGELOG.md" 2> /dev/null | sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' | LC_ALL=C sort -u; }
+          new=
+          if grep -qE "^integration-branch:[[:space:]]*[\"']?[A-Za-z0-9._/-]" .github/personal-rules.yml 2>/dev/null; then
+            new=$(LC_ALL=C comm -13 <(versions "$BASE") <(versions HEAD))
+          fi
+          if git diff --quiet --diff-filter=M "$BASE" HEAD -- CHANGELOG.md; then :; elif [ -z "$removed$new" ]; then
             echo "::error file=CHANGELOG.md::Do not edit CHANGELOG.md; add a fragment in changelog.d/. Only a release merges them."
             status=1
           fi

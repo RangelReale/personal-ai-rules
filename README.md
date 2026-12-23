@@ -173,7 +173,7 @@ Project callers live in [`templates/workflows`](plugins/personal-rules/templates
 |---|---|
 | `changes.yml` | Classifies a change as `docs`, `version` or `code`, and says whether the main code and which components and platforms changed; builds run only for what changed |
 | `go-ci.yml`, `rust-ci.yml`, `android-ci.yml`, `cpp-ci.yml` | Language checks; `android-ci` also builds an Android component with its Rust or Go native library |
-| `changelog-check.yml` | Fragment names and content, and that `CHANGELOG.md` changes only in a release |
+| `changelog-check.yml` | Fragment names and content, and that `CHANGELOG.md` changes only in a release, also one inside a promotion |
 | `release-check.yml` | Tag format, manifest version equals the tag, tag on the default branch |
 | `go-release.yml`, `rust-release.yml`, `android-release.yml`, `cpp-release.yml` | Release files, uploaded as `release-*` artifacts |
 | `release-publish.yml` | Creates the GitHub release with the changelog section as notes (optionally followed by the merged pull requests) and attaches the files, and `update.json` for apps that check for a new version |
