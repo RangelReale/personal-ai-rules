@@ -16,7 +16,9 @@ passes. `<name>` is the record's `integration-branch`; without one, stop and say
 1. `git fetch origin`. `git rev-list --count --no-merges origin/master..origin/<name>` is 0: say that
    nothing waits, and stop.
 2. An open pull request from a `promote/` branch (`gh pr list --base master`): go on with that one from
-   step 4, and say so. What reached `<name>` since it was cut waits for the next promotion.
+   step 4, and say so. What reached `<name>` since it was cut waits for the next promotion. One from
+   `promote/release-<version>` is only the version change of a release: wait until it is merged, then
+   start here again.
 
 ## 2. Which systems to test
 
