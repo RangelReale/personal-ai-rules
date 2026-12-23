@@ -24,8 +24,8 @@ wait on it (`git rev-list --count --no-merges origin/master..origin/<name>`), th
 3. In a worktree:
    - set `integration-branch: <name>` and `merge-queue: false` in the record, and delete
      `.github/workflows/queue-cleanup.yml`;
-   - raise the refs of the reusable workflows to v1.3.0 or newer: an older `changes.yml` ignores the
-     key, or lets any pull request into `master`;
+   - raise the refs of the reusable workflows to v1.8.0 or newer: before v1.3.0 `changes.yml` ignores the
+     key, or lets any pull request into `master`, and before v1.8.0 a promotion saves no compiler cache;
    - in `ci.yml`, `branches: [master]` under `pull_request`, and no `push` and no `schedule`, so that only
      promotions, releases and runs by hand start CI; the same in every other workflow that tests
      (sanitizers, audits);

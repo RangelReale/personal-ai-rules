@@ -340,6 +340,42 @@ expect "cpp-ci: drops what is older than the build" "$(drop 0)" "ccache --evict-
 expect "cpp-ci: a clean-up that fails only warns" "$(drop 1)" \
   "ccache --evict-older-than 91s ::warning::ccache kept its old objects "
 
+# --- cpp-ci.yml, rust-ci.yml, cpp-release.yml: who saves and reads caches, with and without an integration branch
+input_default() { # $1 workflow, $2 input
+  awk -v name="      $2:" '$0 == name { on = 1; next } on && /^      [^ ]/ { exit } on && /^        default:/ { sub(/^ *default: */, ""); gsub(/\047/, ""); print; exit }' "$W/$1"
+}
+# What the step "Integration branch" of workflow $1 says for the record $2 (no record: none).
+record_says() {
+  local d="$tmp/record"
+  rm -rf "$d"; mkdir -p "$d/.github"
+  if [ "$2" != none ]; then printf '%b\n' "$2" > "$d/.github/personal-rules.yml"; fi
+  step_script "$W/$1" "name: Integration branch" > "$tmp/record.sh"
+  (cd "$d" && GITHUB_OUTPUT="$d/out" bash -e "$tmp/record.sh" && sed 's/^integration=//' "$d/out")
+}
+# GitHub's expression $1, answered by jq for the input $2, the step's output $3 and the ref $4.
+answer() {
+  local e
+  e=$(sed "s/'/\"/g; s/||/or/g; s/&&/and/g; s/inputs\.[a-z]*-cache/\$input/g; s/steps\.record\.outputs\.integration/\$on/g; s/github\.ref/\$ref/g" <<< "$1")
+  jq -nc --arg input "$2" --arg on "$3" --arg ref "$4" "$e"
+}
+for f in cpp-ci.yml rust-ci.yml; do
+  e=$(sed -nE 's/^ +save(-if)?: \$\{\{ (.*) \}\}$/\2/p' "$W/$f")
+  saves() { for r in refs/heads/master refs/heads/main refs/pull/7/merge refs/heads/next refs/tags/v1.0.0; do answer "$e" "$1" "$(record_says "$f" "$2")" "$r"; done | joined_lines; }
+  d=$(input_default "$f" save-cache)
+  expect "$f: no record, only the default branch saves the cache" "$(saves "$d" none)" "true true false false false"
+  expect "$f: no integration branch, only the default branch saves" "$(saves "$d" 'stage: established\n# integration-branch: next')" "true true false false false"
+  expect "$f: an empty integration branch is none" "$(saves "$d" 'integration-branch:   # none')" "true true false false false"
+  expect "$f: with an integration branch, every run saves" "$(saves "$d" 'stage: established\nintegration-branch: next  # x')" "true true true true true"
+  expect "$f: save-cache default-branch wins over the record" "$(saves default-branch 'integration-branch: "next"')" "true true false false false"
+  expect "$f: save-cache always wins over the record" "$(saves always none)" "true true true true true"
+done
+e=$(grep -A1 'name: Cache Qt' "$W/cpp-release.yml" | sed -n 's/^ *if: //p')
+reads() { answer "$e" "$1" "$(record_says cpp-release.yml "$2")" refs/tags/v1.0.0; }
+d=$(input_default cpp-release.yml qt-cache)
+expect "cpp-release.yml: Qt from the cache, as ever" "$(reads "$d" none) $(reads "$d" 'stage: established')" "true true"
+expect "cpp-release.yml: no cache with an integration branch" "$(reads "$d" "integration-branch: 'next'")" "false"
+expect "cpp-release.yml: qt-cache wins over the record" "$(reads true 'integration-branch: next') $(reads false none)" "true false"
+
 # --- changelog-check.yml: fragments and CHANGELOG.md on a pull request
 step_script "$W/changelog-check.yml" "name: Fragments" > "$tmp/clcheck.sh"
 mkdir "$tmp/k" && cd "$tmp/k" || exit 1

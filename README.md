@@ -212,7 +212,8 @@ CI speed is the point of `changes.yml`; every caller gates its jobs on it:
   not. A release still tests everything. A repository obeys once its `ci.yml` has the condition, which
   `/personal-rules:check ci` adds. A repository with an integration branch ignores the variable: CI runs
   there only when you ask for a promotion or a release.
-- **Caches** are written only from master (Rust, C++ ccache), so pull requests don't evict them.
+- **Caches** are written only from master (Rust, C++ ccache), so pull requests don't evict them. With an
+  integration branch, promotions write them too, for their own later runs.
   The C++ one holds only what the last build used.
 
 `/personal-rules:add-ci` and `/personal-rules:check` survey the tree and propose the path rules

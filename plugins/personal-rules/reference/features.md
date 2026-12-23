@@ -584,8 +584,13 @@ asks. It needs `changes.yml` at v1.3.0 or newer, which reads the record.
   "Pausing CI". Only what the user asks for costs CI here, so there is nothing to pause: when the minutes
   ran out, do not promote. A promotion then cannot start its jobs, and does not merge. With the
   condition, a pause would skip `CI result`, which passes, and let any pull request into `master` untested.
-- Only runs on `master` save caches that a promotion can read, and none starts by itself now. So a
-  promotion compiles more. A run by hand on `master` (`gh workflow run ci.yml --ref master`) fills them,
+- Caches follow the record by themselves, with the reusable workflows at v1.8.0 or newer. `rust-ci.yml` and
+  `cpp-ci.yml` save the compiler cache in every run, so that a promotion's next run, after a fix, reads what
+  its last one compiled. `cpp-release.yml` downloads Qt each time and reads no cache. Without an integration
+  branch, only `master` saves caches, and a release reads Qt's. The inputs `save-cache` and `qt-cache`
+  overrule that; the templates do not set them.
+- Only runs on `master` save caches that another promotion can read, and none starts by itself now. So
+  the first run of a promotion compiles more. A run by hand on `master` (`gh workflow run ci.yml --ref master`) fills them,
   at the cost of a full run; offer it, and never start it unasked.
 - The local checks are all that tests a change before its promotion, so `mmp` always runs them, and the
   pull request says on which system.
