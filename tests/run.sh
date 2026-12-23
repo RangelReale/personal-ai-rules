@@ -409,6 +409,26 @@ echo "- z" > changelog.d/z.added.md && git add -A && git commit -qm frag
 kbase=$(git rev-parse HEAD)
 git rm -q changelog.d/z.added.md && echo "## [1.0.0]" >> CHANGELOG.md && git add -A && git commit -qm release
 expect "changelog-check: a release edits CHANGELOG.md" "$(clcheck)" 0
+# A fragment added and removed in the integration branch: the promotion shows only the new version.
+new_version() { echo "## [1.1.0] - 2026-01-01" >> CHANGELOG.md && git add -A && git commit -qm version; }
+new_version
+expect "changelog-check: a new version without a removed fragment fails" "$(clcheck)" 1
+kplain=$kbase
+mkdir -p .github && echo "integration-branch: next" > .github/personal-rules.yml
+echo "## [1.0.0] - 2025-01-01" >> CHANGELOG.md && git add -A && git commit -qm record
+kbase=$(git rev-parse HEAD)
+new_version
+expect "changelog-check: integration branch, a promotion with a new version passes" "$(clcheck)" 0
+echo "- by hand" >> CHANGELOG.md && git add -A && git commit -qm edit
+expect "changelog-check: integration branch, an edit without a new version fails" "$(clcheck)" 1
+sed -i '/^## \[1.0.0\]/d' CHANGELOG.md && git add -A && git commit -qm edit
+expect "changelog-check: integration branch, taking a version out fails" "$(clcheck)" 1
+echo "# integration-branch: next" > .github/personal-rules.yml && git add -A && git commit -qm off
+kbase=$(git rev-parse HEAD)
+new_version
+expect "changelog-check: integration branch only in a comment changes nothing" "$(clcheck)" 1
+kbase=$kplain
+git reset -q --hard "$kbase"
 # A stale base.sha: a release reached master after $kbase, before GitHub merged the pull request into it.
 printf '# Changelog\n1\n2\n3\n4\n5\n' > CHANGELOG.md && git add -A && git commit -qm long
 kbase=$(git rev-parse HEAD)
