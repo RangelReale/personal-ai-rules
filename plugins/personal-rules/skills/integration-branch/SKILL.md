@@ -24,8 +24,8 @@ wait on it (`git rev-list --count --no-merges origin/master..origin/<name>`), th
 3. In a worktree:
    - set `integration-branch: <name>` and `merge-queue: false` in the record, and delete
      `.github/workflows/queue-cleanup.yml`;
-   - raise the refs of the reusable workflows to v1.2.0 or newer: an older `changes.yml` ignores the
-     key;
+   - raise the refs of the reusable workflows to v1.3.0 or newer: an older `changes.yml` ignores the
+     key, or lets any pull request into `master`;
    - a `custom` CI: check the contract in the reference, "Integration branch";
    - Dependabot, when the repository has it: `target-branch: <name>` in each entry;
    - `CLAUDE.md`: what it says about the merge queue, or about which systems a pull request tests.
@@ -47,7 +47,8 @@ wait on it (`git rev-list --count --no-merges origin/master..origin/<name>`), th
    its compiler caches, and releases and the daily run use it.
 5. Create the labels that are missing (`gh label create "ci:<platform>" --description "Also test
    <platform> on this pull request"`): one for each platform but Linux that the CI has, and one for
-   each component in `skip-after-queue`. Move the open pull requests (`gh pr edit <n> --base <name>`),
+   each component in `skip-after-queue`; and `hotfix` ("Urgent fix, straight into master: added by the owner only, never by an agent"), which
+   you create and never add to a pull request. Move the open pull requests (`gh pr edit <n> --base <name>`),
    and tell the sessions that work on them.
 6. Report how merging changes, and that `CI_PAUSED`, when it is on, must go off before a promotion
    can test anything (`/personal-rules:ci-pause off`).
