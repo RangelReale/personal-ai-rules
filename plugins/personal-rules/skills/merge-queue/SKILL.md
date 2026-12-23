@@ -15,7 +15,8 @@ ruleset has a queue, its parameters next to the template's (reference, "Merge qu
 whether to change anything.
 
 1. Read `.github/personal-rules.yml`. The stage must be `established` (an early repository merges
-   locally and has no queue to use); else stop and say so. If `merge-queue` already matches the
+   locally and has no queue to use); else stop and say so. With `integration-branch` in the record,
+   `on` stops too: promotions go one at a time, and a queue would test each one twice. If `merge-queue` already matches the
    argument, check the ruleset (step 4) and report; stop unless it differs. With `on`, parameters
    that differ from the template count: offer to set them (step 4, only the parameters change).
 2. Check that `gh` is signed in with admin rights on the repository

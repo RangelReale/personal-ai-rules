@@ -23,7 +23,8 @@ this `SKILL.md`'s absolute path). Run those that wait in the background.
 ## 1. See what there is
 
 1. Read `.github/personal-rules.yml`. Stage `early` has no pull requests to coordinate: say so and
-   stop. Note `merge-queue`.
+   stop. Note `merge-queue`, and `integration-branch`: with one, it is where the pull requests go, so
+   read its name for master below. Only `/personal-rules:promote` takes them on to master.
 2. `pr-overview.sh`: the queue, each pull request's checks and worktree, and which ones are stacked,
    conflict or overlap.
 3. Find each one's session by its branch, worktree or number: the desktop app's `list_sessions`, or
@@ -82,7 +83,8 @@ Right before, for each one:
 
 With the merge queue, do not wait for one to merge before queueing the next, unless the next conflicts
 with it or goes alone. **Without it**, merge one at a time: its session merges master in, the checks
-pass again (`wait-pr.sh <n>`), then merge.
+pass again (`wait-pr.sh <n>`), then merge. With an integration branch, merging master in is needed only
+for one that overlaps with those merged since its checks ran.
 
 ## 5. Follow
 

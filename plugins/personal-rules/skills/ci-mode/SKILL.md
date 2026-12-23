@@ -14,6 +14,9 @@ The argument is `full`, `linux-first` or `tiered`; without one, say which mode t
 `tiered`) and ask. For one pull request, suggest the label `ci:full` instead, and only for a
 risky change in shared code: it builds macOS, and the merge queue builds every platform anyway.
 
+With `integration-branch` in the record, `linux-first` and `tiered` change nothing: pull requests test
+Linux and what their labels ask for. `full` still tests everything on each. Say so and ask.
+
 1. Read `.github/personal-rules.yml`. `ci` must be in `features`; else stop and say that
    `/personal-rules:add-ci` adds it. If `ci-mode` already matches, check step 2 and report; stop
    unless something is missing.

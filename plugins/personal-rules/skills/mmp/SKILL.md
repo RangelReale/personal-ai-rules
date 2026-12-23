@@ -14,6 +14,14 @@ A session isolated in a worktree runs each git command on its own: no `&&`, pipe
 or `$(...)` around `git`. Put commit messages and pull request bodies in files in the scratchpad
 (`git commit -F`, `gh pr create --body-file`).
 
+**The target branch** is `master`, or the record's `integration-branch` (such as `next`) when it has one.
+Then read that name for `master` in every step below, `origin/master` and `--base master` included, with
+these differences: the main checkout stays on `master`, so step 5 runs `git fetch origin` in place of its
+`git pull`; there is no merge queue; and CI tests only Linux and the components whose code changed, so
+the body says on which system the change was tested here. A label `ci:windows`, `ci:macos` or
+`ci:<component>` adds one, for a change to code of a system that this computer cannot test. Bringing the
+work on to `master` is `/personal-rules:promote`, only when the user asks.
+
 **`after PR N`** (also `after #N`, `after N`; several: `after 38, 41`): this branch builds on
 pull requests that are not merged yet. **`after all`** (or "after all open PRs"): every pull request
 open when the run starts, except drafts and this branch's own. The run commits (steps 1-2), waits

@@ -2,11 +2,12 @@
 # Shows what decides in which order the open pull requests can merge. It changes nothing: every
 # merge is tried in memory (git merge-tree), and no branch or worktree is touched.
 #
-#   pr-overview.sh                   every open pull request into the default branch
+#   pr-overview.sh                   every open pull request into the default branch, or into
+#                                    `integration-branch` of .github/personal-rules.yml
 #   pr-overview.sh order <n>,<n>...  merges these in this order, each on top of the ones before it
 #
 # The first form prints, one fact to a line:
-#   base:     the default branch, its commit, and how its newest finished CI run ended
+#   base:     that branch, its commit, and how its newest finished CI run ended
 #   queue:    the merge queue, first to last, or `none`
 #   #<n> ...  one pull request: head commit, checks, merge state, files, worktree, branch, title
 #   stacked:  #<a> holds the commits of #<b>, so merging #<a> merges both
@@ -31,6 +32,9 @@ joined() { paste -sd' ' - ; }
 
 base=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name 2>&1 | tr -d '\r') ||
   stop "cannot read the repository: $base"
+integration=$(sed -n "s/^integration-branch:[[:space:]]*[\"']\{0,1\}\([A-Za-z0-9._/-]*\).*/\1/p" \
+  "$(git rev-parse --show-toplevel 2>/dev/null)/.github/personal-rules.yml" 2>/dev/null | head -1)
+base=${integration:-$base}
 prs=$(gh pr list --state open --base "$base" --limit 100 --json \
   number,title,headRefName,headRefOid,isDraft,mergeStateStatus,autoMergeRequest,statusCheckRollup 2>&1) ||
   stop "cannot list the pull requests: $prs"

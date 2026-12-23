@@ -127,6 +127,11 @@ The push to master after it skips macOS, which the queue built; a daily run keep
 fresh. `/personal-rules:merge-queue` with no argument reports the queue's settings;
 `/personal-rules:merge-queue off` goes back to merging each pull request directly.
 
+To spend less on CI, it can use an integration branch instead (`/personal-rules:integration-branch on`):
+pull requests go into `next` and test only Linux, and `/personal-rules:promote` brings a batch of them to
+`master` in one pull request, whose labels choose the other systems to test. `master` then holds only
+what CI tested, and most changes cost one Linux run.
+
 ## Commands
 
 | Command | What it does |
@@ -139,6 +144,8 @@ fresh. `/personal-rules:merge-queue` with no argument reports the queue's settin
 | `/personal-rules:ci-pause on\|off [org\|repository ...]` | Pauses CI for this repository, the ones you name or a whole organization (a repository's own value wins), with the Actions variable `CI_PAUSED`: only releases and runs by hand start a runner, and Claude tests everything it can on your computer instead. Without an argument, says whether CI is paused |
 | `/personal-rules:split-platforms [paths]` | Finds code only one platform compiles inside shared files (Rust `#[cfg]`, Go `runtime.GOOS`, C++ `#ifdef _WIN32`, CMake `if(WIN32)`), lists it, and after you agree moves it into files of its own without changing behaviour; then refreshes the `platforms` path rules and says which platforms it could not compile locally |
 | `/personal-rules:merge-queue on\|off` | Turns GitHub's merge queue on or off for an established repository (after you confirm the ruleset change), and records it as `merge-queue`; without an argument, reports its settings |
+| `/personal-rules:integration-branch on [name]\|off` | Sends day-to-day pull requests into a branch such as `next`, with a quick Linux CI, instead of `master` (after you confirm the ruleset changes), and records it as `integration-branch`; without an argument, reports its state |
+| `/personal-rules:promote [windows] [macos] [<component>] [full]` | Brings the integration branch to `master` in one pull request: Linux is always tested, and each system you name; without names, it recommends which. Merges when CI passes, and takes fixes back to the integration branch |
 | `/personal-rules:mmp` | Merges the current worktree's work into master and pushes, by the repository's stage: a local `--no-ff` merge for `early`, a pull request merged on a green `CI result` for `established`. Commits, adds a missing changelog fragment, runs the checks, then removes the worktree and branch. `/personal-rules:mmp after PR 38` (or `after #38`, `after 38`, `after 38, 41`) first waits for those pull requests to merge, and `after all` for every open one except drafts and its own; then it merges master into the branch and always runs the checks on the result. Also runs when you say "mmp" |
 | `/personal-rules:coordinate-prs [numbers]` | For several open pull requests, often each from its own session: finds which ones conflict, proposes a merge order and asks once, then tells each session its place, queues them in turn, follows the queue and master, and tells each session when it can clean up. Also runs when you ask in which order to merge, or to sync the sessions |
 | `/personal-rules:release [patch\|minor\|major\|X.Y.Z]` | Raises the version, merges `changelog.d/`, lands the version change, pushes the `vX.Y.Z` tag, watches the release |
