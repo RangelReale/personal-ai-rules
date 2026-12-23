@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - 2026-12-23
+
+### Changed
+
+- With an integration branch, pull requests into it run no CI at all: local tests are the only check before
+  `/personal-rules:promote`, which tests the batch once. Nothing runs on a push to `master` or daily
+  either; a release still tests everything. `ci.yml` needs `branches: [master]` under `pull_request`, and no
+  `push` or `schedule`; the ruleset of the branch no longer requires a check.
+
 ## [1.3.0] - 2026-12-23
 
 ### Added
