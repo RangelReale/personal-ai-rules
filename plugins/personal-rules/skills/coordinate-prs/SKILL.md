@@ -83,8 +83,9 @@ Right before, for each one:
 
 With the merge queue, do not wait for one to merge before queueing the next, unless the next conflicts
 with it or goes alone. **Without it**, merge one at a time: its session merges master in, the checks
-pass again (`wait-pr.sh <n>`), then merge. With an integration branch, merging master in is needed only
-for one that overlaps with those merged since its checks ran.
+pass again (`wait-pr.sh <n>`), then merge. With an integration branch no CI runs: each is
+merged after its session tested it locally, with that branch merged in when it overlaps with what merged
+since.
 
 ## 5. Follow
 

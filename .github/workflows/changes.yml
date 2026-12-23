@@ -27,10 +27,10 @@ name: changes
 # builds only Linux. The daily run (`refresh`) then tests everything, with or without a merge queue,
 # when code reached the default branch that day.
 # `integration-branch: <name>` in .github/personal-rules.yml: day-to-day pull requests go into that
-# branch, and one pull request brings a batch of them to the default branch. Every pull request then
-# tests Linux and the components whose own code changed, without those in `skip-after-queue`, and
-# another platform only when a label asks for it. A push to the default branch and the daily run are
-# as with `ci-mode: linux-first`.
+# branch and run no CI (the caller's `pull_request` names only the default branch), and one pull request
+# brings a batch of them to the default branch. That one tests Linux and the components whose own code
+# changed, without those in `skip-after-queue`, and another platform only when a label asks for it.
+# The caller has no `push` and no `schedule` then: only promotions, releases and runs by hand cost CI.
 # The default branch then takes pull requests only from `promote/` branches, or with the label `hotfix`:
 # this job fails on any other, and `CI result` with it.
 # The pull request label `ci:<name>` adds one platform (ci:windows, ci:macos, ci:linux) or one component
@@ -170,7 +170,7 @@ jobs:
           integration=$(sed -n "s/^integration-branch:[[:space:]]*[\"']\{0,1\}\([A-Za-z0-9._/-]*\).*/\1/p" .github/personal-rules.yml 2>/dev/null | head -1 || true)
           if [ -z "$integration" ] || [ "$HOTFIX" = true ]; then exit 0; fi
           if [ "$SAME_REPO" = true ] && [[ "$HEAD_REF" == promote/* ]]; then exit 0; fi
-          msg="Pull requests go into $integration, not $DEFAULT_BRANCH: change the base branch, then push or add a label to test it again. /personal-rules:promote brings $integration to $DEFAULT_BRANCH. For an urgent fix, the repository's owner can add the label hotfix; an agent must not."
+          msg="Pull requests go into $integration, not $DEFAULT_BRANCH: change the base branch. /personal-rules:promote brings $integration to $DEFAULT_BRANCH. For an urgent fix, the repository's owner can add the label hotfix; an agent must not."
           echo "::error::$msg"
           echo "$msg" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
           exit 1

@@ -63,7 +63,7 @@ request: `ci:windows`, `ci:macos`, `ci:<component>` for one in `skip-after-queue
 
 `git diff --quiet origin/<name>...origin/promote/<date>` fails when the promotion holds changes that
 `<name>` lacks: a fix from step 4, or an urgent fix from `master`. Then open a pull request from the
-`promote/` branch into `<name>`, wait for its quick CI and merge it, with a merge commit. Otherwise do
+`promote/` branch into `<name>` and merge it, with a merge commit: CI tested those commits already. Otherwise do
 nothing: the merge commit alone need not go back.
 
 ## 6. Clean up and report

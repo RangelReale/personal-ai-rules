@@ -1,6 +1,6 @@
 ---
 name: integration-branch
-description: Turn an integration branch on or off for an established repository, or report its state - "on [name]" (default next) makes day-to-day pull requests go into that branch with a quick Linux CI, so that master receives them in batches, through one pull request that /personal-rules:promote makes when the user asks; "off" goes back to pull requests straight into master. Records the choice as integration-branch in .github/personal-rules.yml. Use only when the user asks to turn an integration, staging or "next" branch on or off, or about its settings.
+description: Turn an integration branch on or off for an established repository, or report its state - "on [name]" (default next) makes day-to-day pull requests go into that branch without any CI, so that master receives them in batches, through one pull request that /personal-rules:promote makes when the user asks; "off" goes back to pull requests straight into master. Records the choice as integration-branch in .github/personal-rules.yml. Use only when the user asks to turn an integration, staging or "next" branch on or off, or about its settings.
 argument-hint: "on [name] | off | (none: report)"
 disable-model-invocation: true
 ---
@@ -26,6 +26,9 @@ wait on it (`git rev-list --count --no-merges origin/master..origin/<name>`), th
      `.github/workflows/queue-cleanup.yml`;
    - raise the refs of the reusable workflows to v1.3.0 or newer: an older `changes.yml` ignores the
      key, or lets any pull request into `master`;
+   - in `ci.yml`, `branches: [master]` under `pull_request`, and no `push` and no `schedule`, so that only
+     promotions, releases and runs by hand start CI; the same in every other workflow that tests
+     (sanitizers, audits);
    - a `custom` CI: check the contract in the reference, "Integration branch";
    - Dependabot, when the repository has it: `target-branch: <name>` in each entry;
    - `CLAUDE.md`: what it says about the merge queue, or about which systems a pull request tests.
@@ -37,16 +40,16 @@ wait on it (`git rev-list --count --no-merges origin/master..origin/<name>`), th
      `true`: a promotion must hold what `master` has;
    - the new ruleset of `<name>`, from
      [templates/github/ruleset-integration.json](../../templates/github/ruleset-integration.json)
-     (`${CLAUDE_PLUGIN_ROOT}/templates/github/ruleset-integration.json`), with the branch and
-     `ci-check` filled in.
+     (`${CLAUDE_PLUGIN_ROOT}/templates/github/ruleset-integration.json`), with the branch
+     filled in. It requires no check: none runs there.
 
    Then create the branch from `master`'s new tip
    (`gh api -X POST repos/{owner}/{repo}/git/refs -f ref=refs/heads/<name> -f sha=<commit>`), and apply
    both rulesets (`gh api -X PUT repos/{owner}/{repo}/rulesets/<id> --input <file>`, and
    `-X POST repos/{owner}/{repo}/rulesets`). The default branch stays `master`: pull requests can read
-   its compiler caches, and releases and the daily run use it.
+   its compiler caches, and releases use it.
 5. Create the labels that are missing (`gh label create "ci:<platform>" --description "Also test
-   <platform> on this pull request"`): one for each platform but Linux that the CI has, and one for
+   <platform> on this pull request into master"`): one for each platform but Linux that the CI has, and one for
    each component in `skip-after-queue`; and `hotfix` ("Urgent fix, straight into master: added by the owner only, never by an agent"), which
    you create and never add to a pull request. Move the open pull requests (`gh pr edit <n> --base <name>`),
    and tell the sessions that work on them.
@@ -56,11 +59,10 @@ wait on it (`git rev-list --count --no-merges origin/master..origin/<name>`), th
 ## `off`
 
 3. Bring what waits on `<name>` to `master` first (`/personal-rules:promote`); stop if that fails.
-4. In a worktree from `master`, remove `integration-branch` from the record and Dependabot's
-   `target-branch`, commit (`ci: remove the integration branch`), and merge it into `master` with a
+4. In a worktree from `master`, remove `integration-branch` from the record, put the triggers of the
+   workflows back as the template has them, remove Dependabot's `target-branch`, commit (`ci: remove the integration branch`), and merge it into `master` with a
    pull request.
-5. Move the open pull requests to `master` (`gh pr edit <n> --base master`). Each one's last CI run may
-   have tested less than `master` asks for, and moving starts no new run: push to it, or add the label
-   `ci:full`, before it merges.
+5. Move the open pull requests to `master` (`gh pr edit <n> --base master`). None had a CI
+   run, and moving starts none: push to each, or add a label, before it merges.
 6. After a yes, delete the ruleset of `<name>`, then the branch. Report, and offer
    `/personal-rules:merge-queue on`.
