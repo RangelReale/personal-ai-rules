@@ -259,7 +259,8 @@ reach every repository at once, without a commit. Unset, or any other value, CI 
 - What tests instead: the session that makes the change, as [ci-paused.md](ci-paused.md) says. The
   SessionStart hook tells it (`scripts/ci-paused.sh --notice`), and `mmp` and `release` look again.
 - A repository whose tests need more than its Commands say (a container for Linux, a device) has a
-  section "When CI is paused" in its `CLAUDE.md`, with the commands for each system.
+  section "When CI is paused" in its `CLAUDE.md`, with the commands for each system. With
+  `integration-branch`, that section asks for no Linux in Docker: the promotion tests Linux.
 - Every other workflow that starts by itself (a `schedule`, `workflow_run`, `merge_group`, its own
   `push`), releases apart, has the condition on each job that needs no other, and on each whose `if` has
   `always()` or `!cancelled()`, which starts although the job it needs was skipped:
