@@ -36,13 +36,7 @@ disable-model-invocation: true
    `gh pr create --title "chore(release): v<version>"`, wait for the required check (`ci-check`,
    default `CI result`; version-only, so it is quick), `gh pr merge --merge`. With
    `merge-queue: true`, that queues it: wait with `scripts/wait-queue.sh <n>` as `mmp` does.
-   With `integration-branch`, the version change goes into that branch, and then
-   `/personal-rules:promote` brings it to `master` with everything that waits there. Say what that is,
-   and ask, before step 3. The merge commit to tag is the promotion's. Before that, show what
-   `untested.d/` lists (`scripts/untested.sh list`): the release tests every platform on the tag, but not
-   `sanitizers` or `manual`. An entry that the promotion did not test and the release did goes after the
-   release is published, with a pull request into that branch: look in the release's log for the tests it
-   names, then `scripts/untested.sh clear <system>`, on entries that the tagged commit holds only.
+   With `integration-branch`, the section below replaces this step.
 6. Tag at once, with no CI run of its own first, in any `ci-mode`: the release tests every platform on
    the tag. Update the main checkout (`git pull --ff-only`), then tag the version change's own merge
    commit by its hash, as `master` may have moved on, and push only the tag:
@@ -52,3 +46,44 @@ disable-model-invocation: true
    Watch the `Release` run (`gh run watch`), then report the release URL
    (`gh release view v<version> --json url`) and send a push notification with the outcome.
 8. Clean up the worktree and the branch.
+
+## With an integration branch
+
+`<name>` is the record's `integration-branch`. `master` takes only `promote/` branches, and there are
+two ways to get the version change there. Show both and ask, before step 3, unless the user already said
+which:
+
+- **Version only:** release what `master` holds now. CI tested that already, and the version change builds
+  nothing. Recommend this one when `master` holds something unreleased.
+- **Promote first:** release what waits in `<name>` too, at the cost of a promotion's CI run. The only
+  way when `master` holds nothing new since the last tag.
+
+For the choice, show what `master` holds since the last tag, what waits
+(`git log --first-parent --merges --format='- %s' origin/master..origin/<name>`), and what
+`scripts/untested.sh list` says on `origin/master`: the release tests every platform on the tag, but not
+`sanitizers` or `manual`.
+
+**Version only**
+
+1. An open promotion (`gh pr list --base master`) comes first: a version change merged before it puts it
+   behind `master`, and its CI runs again. Finish it, or wait for it.
+2. Do steps 3 and 4 on the branch `promote/release-<version>`, cut from `origin/master`. The fragments
+   there are those of what `master` holds.
+3. Push, and `gh pr create --base master --title "chore(release): v<version>"`. Look at its run at once:
+   `changes` succeeds and every build is skipped. If a build starts, cancel the run
+   (`gh run cancel <run>`) and find out why: the change holds more than the version. Merge it with
+   `gh pr merge --merge` once `CI result` passes.
+4. Go on with step 6, on this merge commit.
+5. While the release runs, take the version back: `git merge origin/<name>` in the same worktree, then a
+   pull request from the branch into `<name>`, merged with a merge commit. It starts no CI. The fragments
+   of what still waits in `<name>` stay; a fragment that changed there after the promotion is a conflict:
+   keep only what the release's notes lack.
+
+**Promote first**
+
+Do steps 3 and 4 on a branch cut from `origin/<name>`, merge it into `<name>` through a pull request, and
+bring that to `master` with `/personal-rules:promote`. The merge commit to tag is the promotion's.
+
+**After the release is published**, an entry of `untested.d/` that the tagged commit holds and that the
+release tested can go. Look in the release's log for the tests that it names, then
+`scripts/untested.sh clear <system>` on those entries only, with a pull request into `<name>`.

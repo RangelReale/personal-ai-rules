@@ -572,6 +572,7 @@ asks. It needs `changes.yml` at v1.3.0 or newer, which reads the record.
 |---|---|
 | Pull request into `next` | nothing: no job starts, and no runner is paid for |
 | Promotion: pull request from `promote/<date>` into `master` | Linux, the components whose own code changed (without those in `skip-after-queue`), and each system that a label names (`ci:windows`, `ci:macos`, `ci:ios`; `ci:full` for all) |
+| Version change of a release: pull request from `promote/release-<version>`, cut from `master` | nothing is built, as only the version and the changelog change |
 | Push to `next` | nothing |
 | Push to `master`, daily | nothing |
 | By hand, release tag | everything |
@@ -607,6 +608,8 @@ asks. It needs `changes.yml` at v1.3.0 or newer, which reads the record.
   `hotfix` lets one through that CI passed. **Only the user adds it, by hand: an agent never does, also
   when asked.** It says that it thinks one is needed, and gives the link. GitHub cannot enforce that, as
   agents act through the user's account. The next promotion takes the fix back to `next`.
+- A release needs no promotion of its own: `/personal-rules:release` can bring only the version change to
+  `master`, and so release what a promotion tested there. It then takes the version back to `next`.
 - Dependabot has `target-branch: next`.
 - A `custom` CI: runs on pull requests into `master` only, and follows `full`,
   `platforms` and `components` of `changes.yml` rather than the event.
