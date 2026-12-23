@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.7.0] - 2026-12-23
+
+### Changed
+
+- A repository with an integration branch no longer reads `CI_PAUSED`, so a promotion needs no change of a
+  variable before or after it. A pause there would also have let an untested pull request into `master`. In
+  an existing repository, `/personal-rules:check ci` removes the condition. Other repositories can still be
+  paused as before.
+- `/personal-rules:promote` opens its pull request so that CI starts once, instead of once more for each label.
+
 ## [1.6.0] - 2026-12-23
 
 ### Added
