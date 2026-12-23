@@ -25,6 +25,8 @@ ci-check: CI result   # the check branch protection requires (default `CI result
 ci-mode: tiered       # tiered (default): pull requests run a quick CI | full: every run tests everything
                       # | linux-first: the merge queue and master are quick too, everything runs daily
 merge-queue: false    # established only: pull requests merge through GitHub's merge queue
+integration-branch: next   # established only: pull requests go into this branch, and in batches from
+                      # there to master (left out: straight into master)
 components:           # other parts, each in its own folder, built on the main code
   - name: android
     language: android # android | ios | other
@@ -227,6 +229,11 @@ Documentation and version-only changes build nothing on any of these except the 
   With the merge queue, its ruleset must have `ALLGREEN`, and `min_entries_to_merge` 1 (a run on `master` is cheap here, so a lone pull request need not wait).
   `check` reports the mode as `ℹ️ ci  mode: linux-first`, never as `differs`; a missing daily
   `schedule` is `differs`, as nothing else then tests the other platforms.
+- **One more platform or component, once:** the label `ci:<name>` on a pull request adds a platform
+  (`ci:windows`, `ci:macos`) or a component (`ci:ios`) to what it tests, in every mode (`changes.yml` at
+  v1.2.0 or newer). Each label starts the run again, so give them when opening the pull request.
+- **Integration branch:** `integration-branch` in the record has tiers of its own ("Stage `established`",
+  "Integration branch").
 - **Test everything once:** the label `ci:full` on the pull request (every path rule is off for it),
   or `gh workflow run ci.yml --ref <branch>`; see the cost above.
 - **With the merge queue, the quick tier may be empty,** when the user wants shorter waits: the queue
@@ -523,8 +530,8 @@ that the code breaks is `⚠️ update-check  differs: <rule>`; no code that rea
   counts as `ok`. The required check is the record's `ci-check` (default `CI result`); fill it
   into the ruleset's `required_status_checks` in place of `CI result`.
 - Repository settings allow merge commits (`gh api repos/{owner}/{repo} --jq .allow_merge_commit`).
-- Apply or change a ruleset only through `/personal-rules:establish` or
-  `/personal-rules:merge-queue`, after showing the JSON and getting a yes.
+- Apply or change a ruleset only through `/personal-rules:establish`, `/personal-rules:merge-queue` or
+  `/personal-rules:integration-branch`, after showing the JSON and getting a yes.
 
 **Merge queue.** Optional, for busy times such as a new repository with several sessions opening
 pull requests at once; turn it off again when they settle. `/personal-rules:merge-queue on|off`
@@ -552,6 +559,40 @@ switches it and sets `merge-queue` in the record (default `false`).
 - `merge-queue: false`, or no key: no `queue-cleanup.yml`, no `merge_queue` rule, and `strict_required_status_checks_policy`
   is `true`.
 - A ruleset that disagrees with the record is `differs`; fix it with `/personal-rules:merge-queue`.
+
+**Integration branch.** Optional, to spend little CI on many small changes and still keep `master` to
+what CI tested. `/personal-rules:integration-branch on [name]|off` switches it and sets
+`integration-branch` in the record (no key: off). Day-to-day pull requests go into that branch
+(`next`), and `/personal-rules:promote` brings a batch to `master` in one pull request, when the user
+asks. It needs `changes.yml` at v1.2.0 or newer, which reads the record.
+
+| Run | What it tests |
+|---|---|
+| Pull request into `next` | Linux, and the components whose own code changed, without those in `skip-after-queue` |
+| Promotion: pull request from `promote/<date>` into `master` | the same for the whole batch, and each system that a label names (`ci:windows`, `ci:macos`, `ci:ios`; `ci:full` for all) |
+| Push to `next` | nothing |
+| Push to `master` | Linux, which saves the compiler cache |
+| Daily (`schedule` with `refresh`) | every platform and component, when code reached `master` that day |
+| By hand, release tag | everything |
+
+- The cost: a system that no label named and nobody tested locally can be broken on `master` until the
+  daily run or a release finds it. The promotion says which ones those are.
+- A platform's own code brings no run of that platform here, unlike in "Tiered CI".
+- `next` has the ruleset of `templates/github/ruleset-integration.json`. `master` keeps its own, without
+  `merge_queue`, and with `strict_required_status_checks_policy` `true`. The default branch stays
+  `master`.
+- `merge-queue: true` next to it is `differs`: the queue would test each promotion twice.
+- Never move an open pull request from `next` to `master` (`gh pr edit --base`) and merge it: its result
+  is from the smaller run, and moving starts no new one. Push to it first.
+- An urgent fix may go straight into `master` in a pull request, with the labels it needs. The next
+  promotion takes it back to `next`.
+- Dependabot has `target-branch: next`.
+- A `custom` CI: runs on pull requests into every branch, on pushes to `master` only, and follows
+  `full`, `platforms` and `components` of `changes.yml` rather than the event. A slow job that matters
+  only for `master` (sanitizers, audits) asks for `github.base_ref == 'master'` too.
+- The labels exist: one for each platform but Linux that CI has, and for each component in
+  `skip-after-queue`.
+- `check` reports the mode as `ℹ️ ci  integration branch: next`, never as `differs: not tiered`.
 
 ## Report format
 

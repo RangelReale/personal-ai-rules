@@ -36,6 +36,9 @@ disable-model-invocation: true
    `gh pr create --title "chore(release): v<version>"`, wait for the required check (`ci-check`,
    default `CI result`; version-only, so it is quick), `gh pr merge --merge`. With
    `merge-queue: true`, that queues it: wait with `scripts/wait-queue.sh <n>` as `mmp` does.
+   With `integration-branch`, the version change goes into that branch, and then
+   `/personal-rules:promote` brings it to `master` with everything that waits there. Say what that is,
+   and ask, before step 3. The merge commit to tag is the promotion's.
 6. Tag at once, with no CI run of its own first, in any `ci-mode`: the release tests every platform on
    the tag. Update the main checkout (`git pull --ff-only`), then tag the version change's own merge
    commit by its hash, as `master` may have moved on, and push only the tag:

@@ -26,6 +26,13 @@ name: changes
 # when its own code or a path of `full` changed, in the merge queue too; a push to the default branch
 # builds only Linux. The daily run (`refresh`) then tests everything, with or without a merge queue,
 # when code reached the default branch that day.
+# `integration-branch: <name>` in .github/personal-rules.yml: day-to-day pull requests go into that
+# branch, and one pull request brings a batch of them to the default branch. Every pull request then
+# tests Linux and the components whose own code changed, without those in `skip-after-queue`, and
+# another platform only when a label asks for it. A push to the default branch and the daily run are
+# as with `ci-mode: linux-first`.
+# The pull request label `ci:<name>` adds one platform (ci:windows, ci:macos, ci:linux) or one component
+# (ci:ios) to what a pull request tests, in every mode. Documentation still builds nothing.
 # To test everything: the pull request label `ci:full` (that pull request), or `ci-mode: full` in
 # .github/personal-rules.yml (every run). Both turn every output on for a code change; documentation
 # and version-only changes still build nothing. `ci:full` builds macOS (about ten Linux minutes for
@@ -85,7 +92,8 @@ on:
         description: >-
           With a merge queue: the platforms (windows, macos, linux) and components that a push to
           the default branch does not build again, because the queue built that commit; '' builds
-          them all
+          them all. With an integration branch: also the components that a pull request builds only
+          with their label
         type: string
         default: macos ios
       refresh:
@@ -157,6 +165,7 @@ jobs:
           PATH_GROUPS: ${{ inputs.groups }}
           PATH_PLATFORMS: ${{ inputs.platforms }}
           FULL_PATHS: ${{ inputs.full-paths }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
           SKIP_AFTER_QUEUE: ${{ inputs.skip-after-queue }}
           REFRESH: ${{ inputs.refresh }}
@@ -239,6 +248,10 @@ jobs:
           if [ "$FULL_LABEL" = true ] || [ "$ci_mode" = full ]; then everything=true; fi
           linux_first=false
           if [ "$ci_mode" = linux-first ]; then linux_first=true; fi
+          # With an integration branch: as linux-first, but a platform's own code does not bring that
+          # platform to a pull request; its label does.
+          integration=$(sed -n "s/^integration-branch:[[:space:]]*[\"']\{0,1\}\([A-Za-z0-9._/-]*\).*/\1/p" .github/personal-rules.yml 2>/dev/null | head -1 || true)
+          if [ -n "$integration" ]; then linux_first=true; fi
 
           # With a merge queue, a push to the default branch brings a commit the queue built on every
           # platform: it skips `skip-after-queue`, which a daily refresh run builds instead.
@@ -334,6 +347,9 @@ jobs:
             elif [ "$default_push" = true ]; then
               full=false platforms=linux
               components=$(grep -vxF -- "$skip" <<< "$components" || true)
+            elif [ -n "$integration" ] && [ -n "$base" ]; then
+              full=false platforms=linux
+              components=$(grep -vxF -- "$skip" <<< "$components" || true)
             elif [ "$full" = false ]; then platforms=$(printf '%s\nlinux' "$platforms")
             fi
           # A merge queue run is the last one before the merge, so it tests every platform.
@@ -352,6 +368,16 @@ jobs:
             shared=false full=false components="" groups=""
             platforms=$(grep -xF -- "$skip" <<< "$runners" || true)
           fi
+          # The labels ci:<name>: a platform needs the main build, a component only its own job.
+          while IFS= read -r label; do
+            name=${label#ci:}
+            if [ "$label" = "$name" ]; then continue; fi
+            if grep -qxF -- "$name" <<< "$runners"; then
+              main=true platforms=$(printf '%s\n%s' "$platforms" "$name")
+            elif grep -qxF -- "$name" <<< "$(names "$PATH_COMPONENTS")"; then
+              components=$(printf '%s\n%s' "$components" "$name")
+            fi
+          done <<< "$(jq -r '.[]?' <<< "${LABELS:-[]}" | tr -d '\r')"
           if [ "$nothing" = true ]; then kind=docs; fi
           if [ "$kind" != code ]; then main=false shared=false full=false components="" groups="" platforms=""; fi
           code=$([ "$kind" = code ] && echo true || echo false)
@@ -371,7 +397,8 @@ jobs:
           {
             echo "### Changes"
             echo "kind: \`$kind\` · main code: \`$main\` · components: \`$components_json\` · groups: \`$groups_json\` · platforms: \`$platforms_json\` · full matrix: \`$full\`"
-            if [ "$linux_first" = true ]; then echo "ci-mode: linux-first."
+            if [ -n "$integration" ]; then echo "Integration branch \`$integration\`: Linux, and what the labels \`ci:<name>\` ask for."
+            elif [ "$linux_first" = true ]; then echo "ci-mode: linux-first."
             elif [ "$after_queue" = true ]; then echo "The merge queue built this commit: no ${skip//$'\n'/ } here."
             elif [ "$refreshing" = true ]; then echo "Cache refresh of ${skip//$'\n'/ }${base:+ (changes since ${base:0:7})}."; fi
           } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
