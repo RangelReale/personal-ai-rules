@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] - 2026-12-23
+
+### Added
+
+- With an integration branch, `untested.d/` lists what each pull request could not test, by system. `mmp`
+  writes it, and `/personal-rules:promote` uses it to recommend which systems CI tests, then removes what
+  was tested. The rest stays for the next promotion. New: `scripts/untested.sh` and the template of
+  `untested.d/README.md`. An existing repository adds that file with `/personal-rules:check`.
+
 ## [1.4.0] - 2026-12-23
 
 ### Changed
