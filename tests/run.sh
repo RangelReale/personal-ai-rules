@@ -766,6 +766,15 @@ expect "ci-paused: the owner is a person" "$(ORG_VARS=FAIL paused new)" "ci=runn
 expect "ci-paused: GitHub cannot be asked" "$(REPO_VARS=FAIL paused new)" "ci=unknown source=none exit 0"
 expect "ci-paused: a CI that does not read it" "$(REPO_VARS="CI_PAUSED=on" paused old)" "ci=not-migrated source=repository exit 0"
 expect "ci-paused: no workflows" "$(REPO_VARS="CI_PAUSED=on" paused none)" "ci=running source=none exit 0"
+# With an integration branch nothing is paused, unless a workflow still reads the variable.
+for d in new old; do
+  cp -r "$tmp/cp/$d" "$tmp/cp/$d-next" && echo 'integration-branch: next  # batches' > "$tmp/cp/$d-next/.github/personal-rules.yml"
+done
+expect "ci-paused: an integration branch ignores it" "$(ORG_VARS="CI_PAUSED=on" paused old-next)" "ci=running source=none exit 0"
+expect "ci-paused: an integration branch whose CI reads it" "$(REPO_VARS="CI_PAUSED=on" paused new-next)" "ci=paused source=repository exit 0"
+expect "ci-paused --notice: silent with an integration branch" "$(ORG_VARS="CI_PAUSED=on" paused old-next --notice)" "exit 0"
+echo 'integration-branch:  # none' > "$tmp/cp/old-next/.github/personal-rules.yml"
+expect "ci-paused: an empty integration-branch" "$(REPO_VARS="CI_PAUSED=on" paused old-next)" "ci=not-migrated source=repository exit 0"
 expect "ci-paused --notice: silent while CI runs" "$(paused new --notice)" "exit 0"
 expect "ci-paused --notice: silent without GitHub" "$(REPO_VARS=FAIL paused new --notice)" "exit 0"
 out=$(REPO_VARS="CI_PAUSED=on" paused new --notice)
