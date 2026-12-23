@@ -19,7 +19,14 @@ Then read that name for `master` in every step below, `origin/master` and `--bas
 these differences: the main checkout stays on `master`, so step 5 runs `git fetch origin` in place of its
 `git pull`; there is no merge queue; and **no CI runs**. So step 3 is the only test before the promotion: run the
 repository's checks on this system in full, also for the components that changed, and put the results in the
-body under `Tested locally`, with the systems that were not tested. In step 4b there are no checks to wait
+body under `Tested locally`, with the systems that were not tested. **Then write down what is left to
+test**, in `untested.d/<branch>.md`, and commit it: one bullet for each system that the change can affect
+and that was not tested, `- <system>: <what was not tested, and which tests or files to look at>`. The
+promotion picks what CI tests from it, so be specific; `untested.d/README.md`, from
+[templates/repo/untested.d-README.md](../../templates/repo/untested.d-README.md) when it is missing, says
+which names it takes. No file when nothing is left, or when no build or test reads the change. Delete an
+entry of an earlier change that this run did test. Check it with
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/untested.sh" check` (resolved like `wait-merged.sh`). In step 4b there are no checks to wait
 for: skip `wait-pr.sh`, look at `gh pr view <n> --json mergeable`, and merge. Bringing the
 work on to `master` is `/personal-rules:promote`, only when the user asks. CI refuses any other pull
 request into `master`. The label `hotfix`, which lets an urgent fix through, is the user's to add: never
@@ -164,7 +171,8 @@ check), `git fetch --prune`. Leave every other worktree alone.
 ## 6. Report
 
 One short message: the merge commit (and the pull request link), what was pushed, what was removed,
-and every check that did not run or did not pass; with CI paused, first what no system tested. With `after`, also the awaited pull requests' merge
+and every check that did not run or did not pass; with CI paused, first what no system tested; with an integration branch, the entries written to
+`untested.d/`. With `after`, also the awaited pull requests' merge
 commits and whether master merged into the branch cleanly. In an established repository, if the last
 finished CI run on master failed (`gh run list --workflow ci.yml --branch master --status completed
 --limit 1 --json conclusion,url`), say so first: the other platforms are tested there. With

@@ -483,6 +483,46 @@ expect "publish: append generated notes" "$(publish append '- x')" "0 --notes-fi
 expect "publish: append without a section" "$(publish append '')" "0 --generate-notes"
 expect "publish: bad generated-notes fails" "$(publish sometimes '- x')" "1 "
 
+# --- untested.sh: what merged without a test
+UT="$root/plugins/personal-rules/scripts/untested.sh"
+mkdir -p "$tmp/u/untested.d" "$tmp/u/.github" && cd "$tmp/u" || exit 1
+bash "$UT" check > /dev/null
+expect "untested: an empty folder is fine" "$?" 0
+expect "untested: nothing to list" "$(bash "$UT" list)" ""
+echo doc > untested.d/README.md
+printf 'components:\n  - name: webos\n    language: other\n' > .github/personal-rules.yml
+printf -- '- windows: never compiled.\n  Look at Program.\n- linux: the guard\n' > untested.d/a.md
+printf -- '- windows: the toolbar\n' > untested.d/b.md
+printf -- '- webos: the remote\n\n- manual: a real phone\n' > untested.d/c.md
+bash "$UT" check > /dev/null
+expect "untested: check, with a component of the record" "$?" 0
+expect "untested: list by system, with continued lines" "$(bash "$UT" list windows manual)" \
+  "$(printf 'manual\tuntested.d/c.md\ta real phone\nwindows\tuntested.d/a.md\tnever compiled. Look at Program.\nwindows\tuntested.d/b.md\tthe toolbar')"
+expect "untested: list all" "$(bash "$UT" list | cut -f1 | joined_lines)" "linux manual webos windows windows"
+bash "$UT" clear manual > /dev/null 2>&1
+expect "untested: clear refuses manual" "$?" 2
+again=0
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  bash "$UT" clear macos > /dev/null 2>&1 || again=$((again + 1))
+done
+expect "untested: clear knows a system every time" "$again" 0
+bash "$UT" clear windws > /dev/null 2>&1
+expect "untested: clear refuses an unknown system" "$?" 2
+expect "untested: a refused clear removes nothing" "$(bash "$UT" list | wc -l | tr -d ' ')" 5
+expect "untested: clear prints what it removed" "$(bash "$UT" clear windows webos | cut -f1,2 | tr '\t' ' ' | joined_lines)" \
+  "webos untested.d/c.md windows untested.d/a.md windows untested.d/b.md"
+expect "untested: clear keeps the rest" "$(bash "$UT" list | cut -f1,2 | tr '\t' ' ' | joined_lines)" \
+  "linux untested.d/a.md manual untested.d/c.md"
+expect "untested: clear removes continued lines too" "$(cat untested.d/a.md)" "- linux: the guard"
+expect "untested: clear deletes a file left empty" "$(find untested.d -type f | LC_ALL=C sort | joined_lines)" "untested.d/README.md untested.d/a.md untested.d/c.md"
+for bad in '- windos: a typo' '- windows:' 'windows was not tested' '' '  - windows: indented'; do
+  printf '%s\n' "$bad" > untested.d/x.md
+  bash "$UT" check > /dev/null 2>&1
+  expect "untested: check refuses '$bad'" "$?" 1
+done
+bash "$UT" clear linux > /dev/null 2>&1
+expect "untested: clear stops at a file that check refuses" "$([ -s untested.d/a.md ] && echo kept)" kept
+
 # --- wait-pr.sh, against a fake gh that replays one line per poll: <state>|<all checks>|<required>
 mkdir -p "$tmp/w/bin" && cd "$tmp/w" || exit 1
 cat > bin/gh <<'EOF'

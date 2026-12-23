@@ -22,6 +22,13 @@ passes. `<name>` is the record's `integration-branch`; without one, stop and say
 
 ## 2. Which systems to test
 
+First make the worktree of the promotion, a branch of its own, so that `<name>` can go on meanwhile
+without starting CI again: `git worktree add -b promote/<YYYY-MM-DD>
+.claude/worktrees/promote-<YYYY-MM-DD> origin/<name>` (`-2`, `-3` for more in a day). There,
+`git merge --no-edit origin/master`; on a conflict, resolve it when both sides make it clear, else stop
+and report the files. Then run `untested.sh check` and `untested.sh list`: `untested.d/` holds what
+merged without a test, by system, and what to look at. Fix a file that `check` refuses.
+
 CI tests Linux, and the components whose code changed. Each other system needs a label on the pull
 request: `ci:windows`, `ci:macos`, `ci:<component>` for one in `skip-after-queue` (such as `ci:ios`), or
 `ci:full` for everything.
@@ -30,29 +37,32 @@ request: `ci:windows`, `ci:macos`, `ci:<component>` for one in `skip-after-queue
 - **No argument:** look at what the batch holds, and ask once, with a recommendation:
   - for each system, does it change code of its own (`git diff --name-only origin/master...origin/<name>`
     against `platforms` and `components` in `ci.yml`), or files that hold conditions for several?
-  - which system did each merged pull request say it was tested on? The body lists the local checks.
+  - what does `untested.d/` list for it?
 
-  Recommend a label for a system whose code changed, or that shared code can break, and that no pull
-  request was tested on after that change. Name what no one tested.
+  Recommend a label for a system with entries, and for one whose code changed, or that shared code can
+  break, when no merged pull request says that it was tested there. Give the entries as the reason. Name
+  what stays untested without the label, and the `manual` entries, which no CI run tests.
 
 ## 3. Open it
 
-1. In a worktree: `git worktree add -b promote/<YYYY-MM-DD> .claude/worktrees/promote-<YYYY-MM-DD>
-   origin/<name>` (`-2`, `-3` for more in a day). A branch of its own, so that `<name>` can go on
-   meanwhile without starting CI again.
-2. `git merge --no-edit origin/master`. On a conflict, resolve it when both sides make it clear; else
-   stop and report the files.
-3. Push, and open the pull request **with its labels at once**: each label added later starts CI again.
+1. Keep the output of `untested.sh list` for step 4. Remove what this run tests, **now, as a commit after
+   CI passed would start it again**: `untested.sh clear linux <each system with a label>`, and a component
+   whose job runs because its code changed; `ci:full` is all of them. Not `linux` when the batch holds only
+   documentation, which builds nothing. Commit it (`chore: remove what this promotion tests`).
+2. Push, and open the pull request **with its labels at once**: each label added later starts CI again.
    `gh pr create --base master --title "Promote <name>: <what the batch brings>" --body-file <file>
    --label <label>`. The body lists the pull requests in it
    (`git log --first-parent --merges --format='- %s' origin/master..HEAD`), the systems that CI tests,
-   and those that nobody tested.
+   the entries that this run tests, and those that stay (`untested.sh list`).
 
 ## 4. Wait and merge
 
 `wait-pr.sh <n>` in the background (its exit codes: the `mmp` skill, step 4b).
 
-- **Passed:** `gh pr merge <n> --merge`, and confirm that it is `MERGED`.
+- **Passed:** `gh pr merge <n> --merge`, and confirm that it is `MERGED`. For each entry removed in
+  step 3, look in that system's log (`gh run view <run> --log --job <job>`) for the tests that it names. One
+  that did not run, or was skipped, is still untested: put its entry back with step 5, never on the
+  `promote/` branch before the merge.
 - **Failed:** read `gh run view <run> --log-failed`. A flaky test: `gh run rerun <run> --failed`, once,
   and report it. Else fix it with a commit on the `promote/` branch and push, which runs CI again.
   Report a fix that is not small before making it.
@@ -62,12 +72,12 @@ request: `ci:windows`, `ci:macos`, `ci:<component>` for one in `skip-after-queue
 ## 5. Take the fixes back
 
 `git diff --quiet origin/<name>...origin/promote/<date>` fails when the promotion holds changes that
-`<name>` lacks: a fix from step 4, or an urgent fix from `master`. Then open a pull request from the
-`promote/` branch into `<name>` and merge it, with a merge commit: CI tested those commits already. Otherwise do
-nothing: the merge commit alone need not go back.
+`<name>` lacks: entries removed from `untested.d/`, a fix from step 4, or an urgent fix from `master`. Then open a pull request from the
+`promote/` branch into `<name>` and merge it, with a merge commit: CI tested those commits already. An entry to put back is one more
+commit there, first. Otherwise do nothing: the merge commit alone need not go back.
 
 ## 6. Clean up and report
 
 Remove the worktree and both copies of the `promote/` branch, and `git pull --ff-only origin master` in
-the main checkout. Report the merge commit, what the batch held, which systems CI tested, and which it
-did not. Send a push notification.
+the main checkout. Report the merge commit, what the batch held, which systems CI tested, which it
+did not, and what `untested.d/` still lists. Send a push notification.

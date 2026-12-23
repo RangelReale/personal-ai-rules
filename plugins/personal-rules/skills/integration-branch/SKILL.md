@@ -31,6 +31,9 @@ wait on it (`git rev-list --count --no-merges origin/master..origin/<name>`), th
      (sanitizers, audits);
    - a `custom` CI: check the contract in the reference, "Integration branch";
    - Dependabot, when the repository has it: `target-branch: <name>` in each entry;
+   - `untested.d/README.md`, from
+     [templates/repo/untested.d-README.md](../../templates/repo/untested.d-README.md): pull requests list
+     there what nothing tested. Add a file for what the merged ones already say was not tested;
    - `CLAUDE.md`: what it says about the merge queue, or about which systems a pull request tests.
 
    Commit (`ci: add the integration branch <name>`) and merge it into `master` with
@@ -58,7 +61,8 @@ wait on it (`git rev-list --count --no-merges origin/master..origin/<name>`), th
 
 ## `off`
 
-3. Bring what waits on `<name>` to `master` first (`/personal-rules:promote`); stop if that fails.
+3. Bring what waits on `<name>` to `master` first (`/personal-rules:promote`); stop if that fails. Show
+   what `untested.d/` still lists, and delete the folder in step 4 only when the user says so.
 4. In a worktree from `master`, remove `integration-branch` from the record, put the triggers of the
    workflows back as the template has them, remove Dependabot's `target-branch`, commit (`ci: remove the integration branch`), and merge it into `master` with a
    pull request.
