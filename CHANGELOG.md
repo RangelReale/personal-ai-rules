@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-23
+
+### Added
+
+- An integration branch, for repositories that make many small changes: with
+  `/personal-rules:integration-branch on`, pull requests go into `next` and test only Linux, and
+  `/personal-rules:promote` brings a batch of them to `master` in one tested pull request, when you ask.
+  It needs `changes.yml` at this version.
+- The pull request labels `ci:<name>`, such as `ci:windows`, `ci:macos` or `ci:ios`, add one platform or
+  component to what a pull request tests, in every CI mode.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added
