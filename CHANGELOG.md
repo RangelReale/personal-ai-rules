@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.5.1] - 2026-12-23
+
+### Changed
+
+- While CI is paused, a repository with an integration branch no longer asks for the Linux tests in Docker
+  or the sanitizers on each change. The promotion tests Linux, and `untested.d/` lists what else is left.
+  Other repositories keep the old rule.
+
 ## [1.5.0] - 2026-12-23
 
 ### Added

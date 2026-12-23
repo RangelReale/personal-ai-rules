@@ -87,8 +87,8 @@ once a day: fix what the daily run finds first, in one pull request.
 
 **CI may be paused** (Actions variable `CI_PAUSED` is `on`, `/personal-rules:ci-pause`): `CI result`
 then passes without testing anything. The session's start says so; `/personal-rules:mmp` looks again.
-Test everything this computer can, Linux in Docker included, as `reference/ci-paused.md` in the plugin
-says, and write in the pull request what was not tested. Only a release still runs CI.
+Test what `reference/ci-paused.md` in the plugin says, and write in the pull request what was not
+tested. Only a release still runs CI.
 
 **The label `ci:full` is rarely worth it.** It builds macOS (a macOS minute costs about ten Linux
 ones in a private repository), and the merge queue builds every platform anyway. Add it only to a

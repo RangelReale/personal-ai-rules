@@ -1,7 +1,7 @@
 {
   "name": "personal-rules",
   "displayName": "Personal Rules",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Always-on repository rules, Android/Rust/Go/C++ skills, and commands that set up, audit and release a repository.",
   "author": {
     "name": "Rangel Reale"

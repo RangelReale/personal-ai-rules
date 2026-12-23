@@ -47,6 +47,7 @@ some while the others run, or `off` in one that must keep its CI while the organ
    not enough: `gh variable set CI_PAUSED --body off`. Then run the script again: `ci=running`.
 2. What was merged meanwhile was tested on few systems. Say since when (`updated_at` of the variable,
    read before deleting it: `gh api repos/{owner}/{repo}/actions/variables/CI_PAUSED`), and offer
-   one full run on master: `gh workflow run ci.yml --ref master`. It costs minutes, so ask first.
+   one full run on master: `gh workflow run ci.yml --ref master`. It costs minutes, so ask first. With
+   `integration-branch` in the record, offer none: the next promotion tests what was merged.
 3. Open pull requests passed without tests: each is tested at its next push, or when its label changes.
    List them (`gh pr list`), so that none merges on the skipped result.
