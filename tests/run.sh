@@ -61,7 +61,7 @@ git add -A && git commit -qm base
 base=$(git rev-parse HEAD)
 # Prints "<kind> <main> <components>", or the outputs named in $OUT (a sed alternation).
 classify() {
-  EVENT=${EVENT:-pull_request} PR_BASE=$base BEFORE=${BEFORE:-} VERSION_FILES=$'Cargo.toml\n' \
+  EVENT=${EVENT:-pull_request} PR_BASE=$base LABELS=${LABELS:-[]} BEFORE=${BEFORE:-} VERSION_FILES=$'Cargo.toml\n' \
     PATH_COMPONENTS=$'android: apps/android\nios: ports/ios\nweb: web/*.ts' CODE_PATHS=plugins/ \
     PATH_PLATFORMS=$'windows: *_windows.rs src/win/\nmacos: src/apple/\nios: src/apple/' FULL_LABEL=${FULL_LABEL:-false} \
     SKIP_AFTER_QUEUE=${SKIP_AFTER_QUEUE-macos ios} REFRESH=${REFRESH:-false} \
@@ -237,6 +237,52 @@ expect "linux-first: a run by hand tests everything" "$(EVENT=workflow_dispatch 
 lf && echo more >> src/main.rs && git add -A && git commit -qm l10
 expect "linux-first: a release tag tests everything" \
   "$(EVENT=push BEFORE=0000000000000000000000000000000000000000 GITHUB_REF=refs/tags/v1.0.0 OUT=$T classify)" "$all"
+
+# The labels ci:<name>: one more platform or component, in every mode.
+echo more >> src/main.rs && git add -A && git commit -qm n1
+expect "label: ci:windows" "$(LABELS='["bug","ci:windows"]' OUT=$T classify)" 'true true [] [] ["windows"] false'
+echo more >> src/main.rs && git add -A && git commit -qm n2
+expect "label: a component, and an unknown name" "$(LABELS='["ci:ios","ci:nope","ios"]' OUT=$T classify)" 'true true ["ios"] [] [] false'
+echo doc >> README.md && git add -A && git commit -qm n3
+expect "label: docs still build nothing" "$(LABELS='["ci:windows","ci:ios"]' OUT="kind\|$T" classify)" 'docs false false [] [] [] false'
+echo more >> apps/android/build.gradle.kts && git add -A && git commit -qm n4
+expect "label: a platform needs the main build" "$(LABELS='["ci:macos"]' OUT=$T classify)" 'true false ["android"] [] ["macos"] false'
+echo more >> src/main.rs && git add -A && git commit -qm n5
+expect "label: none" "$(LABELS=null OUT=$T classify)" 'true true [] [] [] false'
+
+# integration-branch: pull requests test Linux and what their labels ask for.
+ib() { mkdir -p .github && printf 'stage: established\nintegration-branch: %s\n%s\n' "${1:-next}" "${2:-}" > .github/personal-rules.yml; }
+for name in next '"next"  # batches' work/next; do
+  ib "$name" && echo more >> src/main.rs && git add -A && git commit -qm i1
+  expect "integration ($name): shared code" "$(OUT=$T classify)" 'true true [] [] ["linux"] false'
+done
+ib && echo x > src/tray_windows.rs && sed -i 's/0.4.1/0.4.2/' Cargo.lock && git add -A && git commit -qm i2
+expect "integration: a platform's code and a lockfile stay on Linux" "$(OUT=$T classify)" 'true true [] ["deps"] ["linux"] false'
+ib && echo x > src/tray_windows.rs && git add -A && git commit -qm i3
+expect "integration: labels add platforms" "$(LABELS='["ci:windows","ci:macos"]' OUT=$T classify)" 'true false [] [] ["linux","macos","windows"] false'
+ib && echo more >> apps/android/build.gradle.kts && mkdir -p ports/ios && echo x > ports/ios/a.swift && git add -A && git commit -qm i4
+expect "integration: a changed component, not the ios one" "$(OUT=$T classify)" 'false false ["android"] [] ["linux"] false'
+ib && mkdir -p ports/ios && echo x > ports/ios/a.swift && git add -A && git commit -qm i5
+expect "integration: the ios component with its label" "$(LABELS='["ci:ios"]' OUT=$T classify)" 'false false ["ios"] [] ["linux"] false'
+ib && echo more >> src/main.rs && git add -A && git commit -qm i6
+expect "integration: ci:full runs everything" "$(FULL_LABEL=true LABELS='["ci:full"]' OUT=$T classify)" "$all"
+ib next 'ci-mode: full' && echo more >> src/main.rs && git add -A && git commit -qm i7
+expect "integration: ci-mode full runs everything" "$(OUT=$T classify)" "$all"
+ib && echo doc >> README.md && git add -A && git commit -qm i8
+expect "integration: docs build nothing" "$(OUT="kind\|$T" classify)" 'docs false false [] [] [] false'
+ib && echo more >> src/main.rs && git add -A && git commit -qm i9
+expect "integration: a push to master is Linux only" "$(EVENT=push BEFORE=$base GITHUB_REF=refs/heads/master OUT=$T classify)" \
+  'true true [] [] ["linux"] false'
+ib && echo more >> src/main.rs && git add -A && GIT_COMMITTER_DATE="$old" git commit -qm i10
+echo more >> src/main.rs && git add -A && git commit -qm i10b
+expect "integration: the daily run tests everything" "$(REFRESH=true EVENT=schedule GITHUB_REF=refs/heads/master OUT=$T classify)" "$all"
+ib && echo more >> src/main.rs && git add -A && git commit -qm i11
+expect "integration: a run by hand and a tag test everything" "$(EVENT=workflow_dispatch GITHUB_REF=refs/heads/next OUT=$T classify)" "$all"
+for off in "''" '# next'; do
+  ib "$off" && echo more >> src/main.rs && git add -A && git commit -qm i12
+  expect "integration: off ($off)" "$(OUT=$T classify)" 'true true [] [] [] false'
+done
+
 # --- go-ci, rust-ci, cpp-ci: the quick matrix plus the platforms whose code changed
 for w in go-ci rust-ci cpp-ci; do
   step_script "$W/$w.yml" "- id: matrix" > "$tmp/$w.sh"
@@ -607,6 +653,9 @@ QUEUE='{"data":{"repository":{"mergeQueue":null}}}'
 expect "pr-overview: no merge queue" "$(overview | grep '^queue')" "queue: none"
 expect "pr-overview: none open" "$(PRS='[]' overview | tail -2 | joined_lines)" "no open pull requests exit 0"
 expect "pr-overview: cannot read" "$(PRS=FAIL overview | tail -1)" "exit 3"
+git push -q origin master:next && mkdir -p .github && echo 'integration-branch: next  # batches' > .github/personal-rules.yml
+expect "pr-overview: the integration branch is the base" "$(PRS='[]' overview | grep '^base' | cut -d' ' -f1,2)" "base: next"
+rm .github/personal-rules.yml
 unset PRS QUEUE
 
 # --- run-report.sh: a test that passed on its second try shows, though the run is green
