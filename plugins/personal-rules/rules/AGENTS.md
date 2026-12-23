@@ -42,7 +42,7 @@ Read `.github/personal-rules.yml`. Its `stage` decides how work reaches `master`
   date with `master`. Do not pass `--delete-branch` from a worktree; delete the branch after
   removing the worktree. With `merge-queue: true` in the record, `gh pr merge --merge` adds it to
   the merge queue instead, and the branch need not be up to date: wait until GitHub merges it.
-- `integration-branch: next` in the record: `next` stands in for `master` everywhere here. Right after
+- `integration-branch: next` in the record: `next` stands in for `master` here, with no CI. Right after
   `EnterWorktree`, `git fetch origin` and `git reset --keep origin/next`; open pull requests with
   `--base next`. Only `/personal-rules:promote` brings `next` to `master`, when the user asks. Never add the label `hotfix`.
 - No file: follow the repository's `CLAUDE.md`/`AGENTS.md`; if it says nothing, ask before merging,

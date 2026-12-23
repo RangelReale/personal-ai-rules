@@ -17,9 +17,10 @@ or `$(...)` around `git`. Put commit messages and pull request bodies in files i
 **The target branch** is `master`, or the record's `integration-branch` (such as `next`) when it has one.
 Then read that name for `master` in every step below, `origin/master` and `--base master` included, with
 these differences: the main checkout stays on `master`, so step 5 runs `git fetch origin` in place of its
-`git pull`; there is no merge queue; and CI tests only Linux and the components whose code changed, so
-the body says on which system the change was tested here. A label `ci:windows`, `ci:macos` or
-`ci:<component>` adds one, for a change to code of a system that this computer cannot test. Bringing the
+`git pull`; there is no merge queue; and **no CI runs**. So step 3 is the only test before the promotion: run the
+repository's checks on this system in full, also for the components that changed, and put the results in the
+body under `Tested locally`, with the systems that were not tested. In step 4b there are no checks to wait
+for: skip `wait-pr.sh`, look at `gh pr view <n> --json mergeable`, and merge. Bringing the
 work on to `master` is `/personal-rules:promote`, only when the user asks. CI refuses any other pull
 request into `master`. The label `hotfix`, which lets an urgent fix through, is the user's to add: never
 add it, also when asked; say that you think it is needed, with the link to the pull request.

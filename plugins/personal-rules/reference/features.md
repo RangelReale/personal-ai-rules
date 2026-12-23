@@ -563,27 +563,33 @@ switches it and sets `merge-queue` in the record (default `false`).
 **Integration branch.** Optional, to spend little CI on many small changes and still keep `master` to
 what CI tested. `/personal-rules:integration-branch on [name]|off` switches it and sets
 `integration-branch` in the record (no key: off). Day-to-day pull requests go into that branch
-(`next`), and `/personal-rules:promote` brings a batch to `master` in one pull request, when the user
+(`next`) after local tests only, and `/personal-rules:promote` brings a batch to `master` in one pull request, when the user
 asks. It needs `changes.yml` at v1.3.0 or newer, which reads the record.
 
 | Run | What it tests |
 |---|---|
-| Pull request into `next` | Linux, and the components whose own code changed, without those in `skip-after-queue` |
-| Promotion: pull request from `promote/<date>` into `master` | the same for the whole batch, and each system that a label names (`ci:windows`, `ci:macos`, `ci:ios`; `ci:full` for all) |
+| Pull request into `next` | nothing: no job starts, and no runner is paid for |
+| Promotion: pull request from `promote/<date>` into `master` | Linux, the components whose own code changed (without those in `skip-after-queue`), and each system that a label names (`ci:windows`, `ci:macos`, `ci:ios`; `ci:full` for all) |
 | Push to `next` | nothing |
-| Push to `master` | Linux, which saves the compiler cache |
-| Daily (`schedule` with `refresh`) | every platform and component, when code reached `master` that day |
+| Push to `master`, daily | nothing |
 | By hand, release tag | everything |
 
-- The cost: a system that no label named and nobody tested locally can be broken on `master` until the
-  daily run or a release finds it. The promotion says which ones those are.
+- `ci.yml` has `branches: [master]` under `pull_request`, and neither `push` nor `schedule`, which `check`
+  counts as the template here; otherwise `⚠️ ci  differs: runs outside promotions (<triggers>)`. The same
+  for every other workflow that tests.
+- Only runs on `master` save caches that a promotion can read, and none starts by itself now. So a
+  promotion compiles more. A run by hand on `master` (`gh workflow run ci.yml --ref master`) fills them,
+  at the cost of a full run; offer it, and never start it unasked.
+- The local checks are all that tests a change before its promotion, so `mmp` always runs them, and the
+  pull request says on which system.
+- The cost: `next` can be broken, on Linux above all, until a promotion finds it. A system that no label named and nobody tested locally can even be broken on `master` until a
+  release finds it, which publishes nothing then. The promotion says which ones those are.
 - A platform's own code brings no run of that platform here, unlike in "Tiered CI".
-- `next` has the ruleset of `templates/github/ruleset-integration.json`. `master` keeps its own, without
+- `next` has the ruleset of `templates/github/ruleset-integration.json`: pull requests only, and no
+  required check, which would wait forever. `master` keeps its own, without
   `merge_queue`, and with `strict_required_status_checks_policy` `true`. The default branch stays
   `master`.
 - `merge-queue: true` next to it is `differs`: the queue would test each promotion twice.
-- Never move an open pull request from `next` to `master` (`gh pr edit --base`) and merge it: its result
-  is from the smaller run, and moving starts no new one. Push to it first.
 - `master` takes only promotions (`changes.yml` at v1.3.0 or newer): `CI result` fails on a pull request
   into it whose branch is not a `promote/` one of this repository. The label
   `hotfix` lets one through that CI passed. **Only the user adds it, by hand: an agent never does, also
@@ -591,9 +597,8 @@ asks. It needs `changes.yml` at v1.3.0 or newer, which reads the record.
   agents act through the user's account. The next promotion takes the fix back to `next`. While
   `CI_PAUSED` is on, nothing checks any of this.
 - Dependabot has `target-branch: next`.
-- A `custom` CI: runs on pull requests into every branch, on pushes to `master` only, and follows
-  `full`, `platforms` and `components` of `changes.yml` rather than the event. A slow job that matters
-  only for `master` (sanitizers, audits) asks for `github.base_ref == 'master'` too.
+- A `custom` CI: runs on pull requests into `master` only, and follows `full`,
+  `platforms` and `components` of `changes.yml` rather than the event.
 - The labels exist: `hotfix`, one for each platform but Linux that CI has, and for each component in
   `skip-after-queue`.
 - `check` reports the mode as `ℹ️ ci  integration branch: next`, never as `differs: not tiered`.
