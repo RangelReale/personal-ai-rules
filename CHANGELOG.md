@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.6.0] - 2026-12-23
+
+### Added
+
+- `/personal-rules:ask-multiple [first ask]` collects several asks before any work starts. Claude keeps a
+  numbered list, asks questions, reads the code and researches, but changes nothing until you say to
+  implement, all of them or only the numbers you name.
+
 ## [1.5.1] - 2026-12-23
 
 ### Changed
