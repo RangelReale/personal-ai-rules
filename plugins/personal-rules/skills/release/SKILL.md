@@ -38,7 +38,11 @@ disable-model-invocation: true
    `merge-queue: true`, that queues it: wait with `scripts/wait-queue.sh <n>` as `mmp` does.
    With `integration-branch`, the version change goes into that branch, and then
    `/personal-rules:promote` brings it to `master` with everything that waits there. Say what that is,
-   and ask, before step 3. The merge commit to tag is the promotion's.
+   and ask, before step 3. The merge commit to tag is the promotion's. Before that, show what
+   `untested.d/` lists (`scripts/untested.sh list`): the release tests every platform on the tag, but not
+   `sanitizers` or `manual`. An entry that the promotion did not test and the release did goes after the
+   release is published, with a pull request into that branch: look in the release's log for the tests it
+   names, then `scripts/untested.sh clear <system>`, on entries that the tagged commit holds only.
 6. Tag at once, with no CI run of its own first, in any `ci-mode`: the release tests every platform on
    the tag. Update the main checkout (`git pull --ff-only`), then tag the version change's own merge
    commit by its hash, as `master` may have moved on, and push only the tag:

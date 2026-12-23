@@ -601,6 +601,11 @@ asks. It needs `changes.yml` at v1.3.0 or newer, which reads the record.
   `platforms` and `components` of `changes.yml` rather than the event.
 - The labels exist: `hotfix`, one for each platform but Linux that CI has, and for each component in
   `skip-after-queue`.
+- `untested.d/` lists what merged into `next` without a test: one file for each pull request that left
+  something, one bullet for each system (`scripts/untested.sh check` knows the names). `mmp` writes it,
+  `promote` recommends labels from it and removes what CI then tests, so an entry stays until something
+  tested it. `untested.d/README.md` equals `templates/repo/untested.d-README.md`; missing is `differs`. No
+  CI job checks the files, as none runs on `next`. Markdown starts no build, so they need no path rule.
 - `check` reports the mode as `ℹ️ ci  integration branch: next`, never as `differs: not tiered`.
 
 ## Report format
