@@ -29,6 +29,9 @@ wait on it (`git rev-list --count --no-merges origin/master..origin/<name>`), th
    - in `ci.yml`, `branches: [master]` under `pull_request`, and no `push` and no `schedule`, so that only
      promotions, releases and runs by hand start CI; the same in every other workflow that tests
      (sanitizers, audits);
+   - no workflow reads `CI_PAUSED`: remove the `if` of `changes` in `ci.yml`, that condition in every other
+     workflow, and the comments about it. A pause would let any pull request into `master` untested.
+     Remove a section "When CI is paused" from `CLAUDE.md`, but keep what it says about local tests;
    - a `custom` CI: check the contract in the reference, "Integration branch";
    - Dependabot, when the repository has it: `target-branch: <name>` in each entry;
    - `untested.d/README.md`, from
@@ -56,15 +59,15 @@ wait on it (`git rev-list --count --no-merges origin/master..origin/<name>`), th
    each component in `skip-after-queue`; and `hotfix` ("Urgent fix, straight into master: added by the owner only, never by an agent"), which
    you create and never add to a pull request. Move the open pull requests (`gh pr edit <n> --base <name>`),
    and tell the sessions that work on them.
-6. Report how merging changes, and that `CI_PAUSED`, when it is on, must go off before a promotion
-   can test anything (`/personal-rules:ci-pause off`).
+6. Report how merging changes, and that `CI_PAUSED` has no effect here any more. When the repository has a
+   value of its own (`gh variable list`), offer to delete it.
 
 ## `off`
 
 3. Bring what waits on `<name>` to `master` first (`/personal-rules:promote`); stop if that fails. Show
    what `untested.d/` still lists, and delete the folder in step 4 only when the user says so.
 4. In a worktree from `master`, remove `integration-branch` from the record, put the triggers of the
-   workflows back as the template has them, remove Dependabot's `target-branch`, commit (`ci: remove the integration branch`), and merge it into `master` with a
+   workflows and the condition on `CI_PAUSED` back as the template has them, remove Dependabot's `target-branch`, commit (`ci: remove the integration branch`), and merge it into `master` with a
    pull request.
 5. Move the open pull requests to `master` (`gh pr edit <n> --base master`). None had a CI
    run, and moving starts none: push to each, or add a label, before it merges.

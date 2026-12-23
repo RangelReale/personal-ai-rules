@@ -17,8 +17,6 @@ passes. `<name>` is the record's `integration-branch`; without one, stop and say
    nothing waits, and stop.
 2. An open pull request from a `promote/` branch (`gh pr list --base master`): go on with that one from
    step 4, and say so. What reached `<name>` since it was cut waits for the next promotion.
-3. `ci-paused.sh` says `ci=paused`: stop. The promotion would pass without a test, and `master` holds
-   only what CI tested. The user can turn CI on (`/personal-rules:ci-pause off`).
 
 ## 2. Which systems to test
 
@@ -26,7 +24,9 @@ First make the worktree of the promotion, a branch of its own, so that `<name>` 
 without starting CI again: `git worktree add -b promote/<YYYY-MM-DD>
 .claude/worktrees/promote-<YYYY-MM-DD> origin/<name>` (`-2`, `-3` for more in a day). There,
 `git merge --no-edit origin/master`; on a conflict, resolve it when both sides make it clear, else stop
-and report the files. Then run `untested.sh check` and `untested.sh list`: `untested.d/` holds what
+and report the files. `ci-paused.sh` there says `ci=paused`: stop, as a workflow still reads `CI_PAUSED`
+and the promotion would pass without a test. Offer `/personal-rules:check ci`, which removes that. Then
+run `untested.sh check` and `untested.sh list`: `untested.d/` holds what
 merged without a test, by system, and what to look at. Fix a file that `check` refuses.
 
 CI tests Linux, and the components whose code changed. Each other system needs a label on the pull
@@ -49,9 +49,18 @@ request: `ci:windows`, `ci:macos`, `ci:<component>` for one in `skip-after-queue
    CI passed would start it again**: `untested.sh clear linux <each system with a label>`, and a component
    whose job runs because its code changed; `ci:full` is all of them. Not `linux` when the batch holds only
    documentation, which builds nothing. Commit it (`chore: remove what this promotion tests`).
-2. Push, and open the pull request **with its labels at once**: each label added later starts CI again.
-   `gh pr create --base master --title "Promote <name>: <what the batch brings>" --body-file <file>
-   --label <label>`. The body lists the pull requests in it
+2. Push, and open the pull request so that **CI starts once**. Into `master`, opening it and each label
+   start a run of their own, so give it the labels while its base is `<name>`, where nothing runs:
+   1. `gh pr create --base <name> --title "Promote <name>: <what the batch brings>" --body-file <file>
+      --label <label>`;
+   2. `gh pr edit <n> --base master`, which starts nothing;
+   3. `gh pr view <n> --json baseRefName,labels` shows `master` and every label;
+   4. `gh pr close <n>`, then `gh pr reopen <n>`, which starts the one run, with all the labels.
+      `gh run list --branch promote/<date> --event pull_request` shows it; report it when there are more.
+
+   Without a label, or when GitHub refuses the first step because the branch holds nothing that `<name>`
+   lacks, use `--base master` at once and skip the rest. Never merge it while its base is `<name>`.
+   The body lists the pull requests in it
    (`git log --first-parent --merges --format='- %s' origin/master..HEAD`), the systems that CI tests,
    the entries that this run tests, and those that stay (`untested.sh list`).
 

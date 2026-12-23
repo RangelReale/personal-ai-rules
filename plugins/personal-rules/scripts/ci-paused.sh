@@ -3,10 +3,13 @@
 # repository or on its organization (the repository's own value wins). Paused, every job of ci.yml is
 # skipped, so `CI result` passes without testing anything and no runner is paid for.
 #
+# With `integration-branch` in .github/personal-rules.yml, CI starts only for a promotion, a release or a
+# run by hand, so there is nothing to pause: the workflows do not read the variable, and CI is running.
+#
 #   ci-paused.sh            prints one line: ci=<state> source=<repository | organization | none>
 #   ci-paused.sh --notice   for the SessionStart hook: prints what to do when paused, else nothing
 #
-# States: running
+# States: running       also when the variable is on, with an integration branch and no workflow that reads it
 #         paused        the variable is on, and a workflow here reads it
 #         not-migrated  the variable is on, but no workflow here reads it, so CI runs and costs as usual
 #         unknown       GitHub could not be asked (no gh, no login, no network, no GitHub remote)
@@ -51,4 +54,7 @@ fi
 paused=$(tr -d '\r' <<< "$paused" | tr '[:upper:]' '[:lower:]')
 [ "$paused" = on ] || report running none
 if grep -rqs 'vars\.CI_PAUSED' "$top/.github/workflows"; then report paused "$source"; fi
+if grep -qsE '^integration-branch:[[:space:]]*["'\'']?[A-Za-z0-9._/-]' "$top/.github/personal-rules.yml"; then
+  report running none
+fi
 report not-migrated "$source"

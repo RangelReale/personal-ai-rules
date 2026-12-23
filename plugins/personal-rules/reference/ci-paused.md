@@ -7,18 +7,11 @@ on `master` and in the daily run. Only two runs still test: a release's tag, and
 so **your checks are the only ones before a release: do all that this computer can.**
 `bash scripts/ci-paused.sh` in this plugin's folder says the state now; it can change during a session.
 
-**With an `integration-branch` in the record** (such as `next`), the pause changes little: pull requests
-into that branch run no CI anyway, and nothing is promoted to `master` until CI is on again. The
-promotion then tests Linux, and each other system by its label. So the steps below hold with these
-differences:
-- the integration branch stands in for `master` in step 1;
-- in steps 2 and 3, test on this system, with the components that the change affects. **Linux in Docker
-  and the sanitizers are not needed**: run them only to find the cause of a failure, or when the user
-  asks;
-- in step 6, what this computer cannot test, or is not to test, goes to `untested.d/` as its README says.
-  An ordinary change does not wait for it;
-- before a release, `master` needs no second test here: CI tested it at the promotion. An urgent fix that
-  reached `master` while CI was paused is the exception: test that commit as the steps say.
+**With an `integration-branch` in the record** (such as `next`), CI cannot be paused, and this page does
+not apply: the workflows must not read the variable (`features.md`, "Integration branch"). When the script
+still says `ci=paused` there, a workflow kept the condition, and `CI result` would let an untested pull
+request into `master`. Tell the user, and offer `/personal-rules:check ci`, which removes it. Promote
+nothing before that.
 
 Pull requests, the ruleset and the merge queue work as usual. What changes is who tests:
 
@@ -53,5 +46,4 @@ Pull requests, the ruleset and the merge queue work as usual. What changes is wh
 release tests every system, and a failure there costs the most minutes of all.
 
 **When CI is on again,** `master` holds commits that some systems never tested:
-`gh workflow run ci.yml --ref master` tests them all, once. With an integration branch, the next
-promotion does it instead.
+`gh workflow run ci.yml --ref master` tests them all, once.

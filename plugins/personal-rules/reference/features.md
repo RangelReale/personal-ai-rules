@@ -153,7 +153,7 @@ rules and the stage.
   `changes` → `build` gated on `needs.changes.outputs.main == 'true'`,
   the `changelog` job (it passes when there is no `changelog.d/`), and the `ci-result` job named
   `CI result` with `if: always() && needs.changes.result != 'skipped'` needing every other job. The
-  `changes` job has the `if` of "Pausing CI" below.
+  `changes` job has the `if` of "Pausing CI" below, but none with `integration-branch`.
 - Components: `changes` gets `components:` with one `<name>: <path>` line per component, and each
   component has the job of `templates/workflows/ci-component-<language>.yml` (placeholders
   `__NAME__`, `__PATH__` (its first path), `__NATIVE__` and `__BUILD__` filled; the commented
@@ -248,7 +248,8 @@ Documentation and version-only changes build nothing on any of these except the 
 
 **Pausing CI.** For a time when the minutes ran out: the Actions variable `CI_PAUSED`, `on` for the
 repository or its organization (`/personal-rules:ci-pause`). It is not in the record, as one change must
-reach every repository at once, without a commit. Unset, or any other value, CI runs.
+reach every repository at once, without a commit. Unset, or any other value, CI runs. **Not with
+`integration-branch` in the record:** no workflow there reads the variable ("Integration branch" says why).
 - The `changes` job has `if: vars.CI_PAUSED != 'on' || github.ref_type == 'tag' ||
   github.event_name == 'workflow_dispatch'`. GitHub decides that without a runner, every job that needs
   `changes` is skipped with it, and so is `CI result`, by its own `if`; a required check that was skipped
@@ -259,15 +260,15 @@ reach every repository at once, without a commit. Unset, or any other value, CI 
 - What tests instead: the session that makes the change, as [ci-paused.md](ci-paused.md) says. The
   SessionStart hook tells it (`scripts/ci-paused.sh --notice`), and `mmp` and `release` look again.
 - A repository whose tests need more than its Commands say (a container for Linux, a device) has a
-  section "When CI is paused" in its `CLAUDE.md`, with the commands for each system. With
-  `integration-branch`, that section asks for no Linux in Docker: the promotion tests Linux.
+  section "When CI is paused" in its `CLAUDE.md`, with the commands for each system.
 - Every other workflow that starts by itself (a `schedule`, `workflow_run`, `merge_group`, its own
   `push`), releases apart, has the condition on each job that needs no other, and on each whose `if` has
   `always()` or `!cancelled()`, which starts although the job it needs was skipped:
   `vars.CI_PAUSED != 'on' || github.event_name == 'workflow_dispatch'`.
 
 What to check, in a managed and in a `custom` CI:
-- `pause`: "Pausing CI" above. Without it, `⚠️ ci  differs: ignores CI_PAUSED`; list the workflows that
+- `pause`: "Pausing CI" above. With `integration-branch` it is the reverse: `⚠️ ci  differs: reads
+  CI_PAUSED` when a workflow has the condition; list those, and remove it. Otherwise, without it, `⚠️ ci  differs: ignores CI_PAUSED`; list the workflows that
   lack it. When the variable is on, report `ℹ️ ci  paused by the <repository | organization>`
   (`scripts/ci-paused.sh`), and say first that merging this fix is what stops the minutes. A
   pull request uses its own `ci.yml`, so with the variable on already, the one that adds this is free.
@@ -575,9 +576,14 @@ asks. It needs `changes.yml` at v1.3.0 or newer, which reads the record.
 | Push to `master`, daily | nothing |
 | By hand, release tag | everything |
 
-- `ci.yml` has `branches: [master]` under `pull_request`, and neither `push` nor `schedule`, which `check`
+- `ci.yml` has `branches: [master]` under `pull_request`, with `reopened` and without `edited` in its
+  `types` (`promote` starts its one run by reopening, after it changed the base), and neither `push` nor `schedule`, which `check`
   counts as the template here; otherwise `⚠️ ci  differs: runs outside promotions (<triggers>)`. The same
   for every other workflow that tests.
+- **Nothing reads `CI_PAUSED`:** the `changes` job has no `if`, and other workflows lack the condition of
+  "Pausing CI". Only what the user asks for costs CI here, so there is nothing to pause: when the minutes
+  ran out, do not promote. A promotion then cannot start its jobs, and does not merge. With the
+  condition, a pause would skip `CI result`, which passes, and let any pull request into `master` untested.
 - Only runs on `master` save caches that a promotion can read, and none starts by itself now. So a
   promotion compiles more. A run by hand on `master` (`gh workflow run ci.yml --ref master`) fills them,
   at the cost of a full run; offer it, and never start it unasked.
@@ -595,8 +601,7 @@ asks. It needs `changes.yml` at v1.3.0 or newer, which reads the record.
   into it whose branch is not a `promote/` one of this repository. The label
   `hotfix` lets one through that CI passed. **Only the user adds it, by hand: an agent never does, also
   when asked.** It says that it thinks one is needed, and gives the link. GitHub cannot enforce that, as
-  agents act through the user's account. The next promotion takes the fix back to `next`. While
-  `CI_PAUSED` is on, nothing checks any of this.
+  agents act through the user's account. The next promotion takes the fix back to `next`.
 - Dependabot has `target-branch: next`.
 - A `custom` CI: runs on pull requests into `master` only, and follows `full`,
   `platforms` and `components` of `changes.yml` rather than the event.
