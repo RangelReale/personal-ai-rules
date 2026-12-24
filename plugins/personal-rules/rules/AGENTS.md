@@ -128,10 +128,6 @@ when writing or changing a README that lacks it. `changelog.d/README.md` is not 
   plainly what was not checked.
 - Keep instructions files (`CLAUDE.md`, `AGENTS.md`, skills) concise and imperative: say what to do
   and why, in one line where possible.
-- **Push notification at each milestone**: when a feature or multi-step piece of work is complete, a
-  long build/test/release finishes (especially a failure), or you are blocked on a decision. Lead with
-  what to act on, under 200 characters ("M6 done, 544 tests green, merged a85241e"). Not for routine
-  progress or quick answers.
 
 ## Language skills
 
