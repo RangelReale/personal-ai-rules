@@ -1,0 +1,1 @@
+- The always-on rules no longer ask for a push notification at each milestone. The skills that wait for something long, such as `promote`, `release` and `mmp`, still send one.
