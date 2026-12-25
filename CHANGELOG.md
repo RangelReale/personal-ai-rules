@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.13.0] - 2026-12-25
+
+### Changed
+
+- The always-on rules ask for US English spelling in the names in code too. Stored and protocol names stay as they are.
+
 ## [1.12.0] - 2026-12-25
 
 ### Added
