@@ -124,6 +124,9 @@ when writing or changing a README that lacks it. `changelog.d/README.md` is not 
 
 ## Working style
 
+- Write English in US spelling ("color", "canceled"), unless the user asks otherwise: app text, docs,
+  comments, commits, replies. Keep existing identifiers and stored or protocol names; renaming them
+  can break data.
 - Check a change on a real target (build, tests, the app running) before calling it done, and say
   plainly what was not checked.
 - Keep instructions files (`CLAUDE.md`, `AGENTS.md`, skills) concise and imperative: say what to do
