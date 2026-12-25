@@ -27,6 +27,10 @@ ci-mode: tiered       # tiered (default): pull requests run a quick CI | full: e
 merge-queue: false    # established only: pull requests merge through GitHub's merge queue
 integration-branch: next   # established only: pull requests go into this branch, and in batches from
                       # there to master (left out: straight into master)
+build-queue:          # heavy commands, which take turns on a computer that opted in ("The build queue")
+  - task test
+  - cmake --build
+  - '!cmake --build*--target*'   # not this one
 components:           # other parts, each in its own folder, built on the main code
   - name: android
     language: android # android | ios | other
@@ -87,6 +91,31 @@ Secret values cannot be read back or copied, so moving them means entering each 
 (`gh secret set <NAME> --env release`) and then deleting the repository secret; only the user can
 do that. A lost value cannot be moved: it must be rotated (for Android, a new signing key breaks
 updates over installed apps).
+
+## The build queue
+
+Sessions in several worktrees and repositories each start their own builds, and together they can
+overload the computer. With the build queue such commands take turns. It is opt-in twice, and does nothing
+unless both did:
+
+- **The computer:** `/personal-rules:build-queue on [places]` (`build-queue --on [places]`) writes
+  `~/.config/personal-rules/build-queue`, with `places=1` by default: how many commands run at once, over
+  all repositories. Never committed. CI never has it.
+- **The repository:** the list `build-queue` in the record. A command belongs to it when it starts with the
+  words of an entry; `*` stands for anything. An entry with `!` in front, in quotes, takes commands out
+  again: quick ones should not wait behind long ones.
+
+Then a session hears at its start which commands take turns, and a hook refuses one that it (or a subagent)
+runs without `build-queue` in front: `build-queue task test`. Only Claude Code has the hooks. A person or a
+script can use the command too, by its path. Without the opt-in of the computer, `build-queue` runs the
+command at once.
+
+A command that waits says for which ones, and starts in the order of asking. Its place is free as soon as it
+ends, however it ends. Stopping `build-queue` stops the command and what it started. Killed with `SIGKILL`,
+it frees the place, but what it started may run on. What a command leaves in the background, such as a
+Gradle daemon, holds no place. It needs perl, which macOS, Git for Windows and most Linux systems have.
+
+Not an item of `check`: report it as not opted in, without a mark, only when the repository has a build.
 
 ## Base items (every repository, every stage)
 

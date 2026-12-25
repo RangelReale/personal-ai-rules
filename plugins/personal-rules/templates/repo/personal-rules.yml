@@ -13,6 +13,7 @@ custom: []
 # ci-mode: full             # full: every platform on every run | linux-first: the others only daily (/personal-rules:ci-mode)
 # merge-queue: true         # established only: merge through GitHub's merge queue (/personal-rules:merge-queue)
 # integration-branch: next  # established only: pull requests go there without CI, and in batches to master (/personal-rules:integration-branch)
+# build-queue: [...]        # heavy commands that take turns on a computer that opted in (/personal-rules:build-queue)
 # Other parts of the repository, each in its own folder, built on the main code:
 # components:
 #   - name: android         # job and artifact name
