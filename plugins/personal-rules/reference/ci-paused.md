@@ -34,7 +34,7 @@ Pull requests, the ruleset and the merge queue work as usual. What changes is wh
      here (`cargo check --target`, `GOOS=darwin go vet ./...`, `clang-cl`);
    - components, such as an Android app: their own tests, lint and build;
    - what CI checks besides builds: `actionlint` for a changed workflow, the changelog fragments.
-   Run long ones in the background, one heavy build at a time.
+   Run long ones in the background, one heavy build at a time (through `build-queue` where it is on).
 4. **A failure stops the merge,** as a red CI would. A test that passes on a second try is reported.
 5. **Say it in the pull request,** under a heading `Tested locally (CI is paused)`: each check, on which
    system, at which commit, its result; and by name what was **not** tested, such as macOS.

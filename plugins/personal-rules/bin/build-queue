@@ -1,0 +1,319 @@
+#!/usr/bin/env perl
+# Makes the heavy commands of this computer take turns: builds, test suites, packages. Without it, the
+# sessions that work in several worktrees and repositories each start their own, all at once.
+#
+#   build-queue <command> [<argument>...]   waits for a place, runs the command, exits with its code
+#   build-queue                             says who runs and who waits
+#   build-queue --on [<places>]             opts this computer in; <places> commands run at once (1)
+#   build-queue --off                       opts it out
+#
+# Nothing queues unless this computer opted in: then the file `build-queue` is in
+# ${XDG_CONFIG_HOME:-~/.config}/personal-rules, with the line `places=<number>`. Without it, the command
+# runs at once, so instructions and scripts may name build-queue everywhere. A repository opts in with
+# the list `build-queue` of its .github/personal-rules.yml: the commands that are heavy there
+# (reference/features.md). Two hooks read both (hooks/hooks.json):
+#
+#   build-queue --notice    SessionStart: tells the session which commands take turns
+#   build-queue --guard     PreToolUse of Bash: refuses such a command without build-queue in front
+#
+# How it works: each command holds a ticket, a file named by its number in the line, and a lock (flock)
+# on it. The first <places> tickets whose lock is held run. The system drops a lock when its process
+# ends, however it ends, so a killed run never blocks the line. The command itself does not inherit the
+# lock: what it leaves in the background, such as a Gradle daemon, holds no place.
+# BUILD_QUEUE_INSIDE is set for the command, so that a build-queue inside it does not wait for itself.
+use strict;
+use warnings;
+use Fcntl qw(:DEFAULT :flock);
+use File::Basename qw(basename dirname);
+use File::Path qw(make_path);
+use Cwd qw(getcwd);
+use POSIX qw(strftime);
+
+my $home   = $ENV{HOME} // '';
+my $config = ($ENV{XDG_CONFIG_HOME} || "$home/.config") . '/personal-rules/build-queue';
+my $state  = ($ENV{XDG_STATE_HOME} || "$home/.local/state") . '/personal-rules/build-queue';
+my $record = '.github/personal-rules.yml';
+
+$| = 1;
+my $first = $ARGV[0] // '--status';
+if    ($first eq '--status') { status() }
+elsif ($first eq '--on')     { turn_on($ARGV[1]) }
+elsif ($first eq '--off')    { turn_off() }
+elsif ($first eq '--notice') { notice() }
+elsif ($first eq '--guard')  { exit(eval { guard() } // 0) }
+elsif ($first =~ /^-/) {
+    print STDERR "usage: build-queue [<command>... | --status | --on [<places>] | --off]\n";
+    exit($first eq '--help' ? 0 : 2);
+}
+else { run(@ARGV) }
+exit 0;
+
+# --- opting in
+
+sub read_file {
+    my ($path) = @_;
+    open(my $in, '<', $path) or return undef;
+    local $/;
+    my $text = <$in>;
+    return $text // '';
+}
+
+# How many commands may run at once; undef when this computer did not opt in.
+sub places {
+    my $text = read_file($config);
+    return undef unless defined $text;
+    return $text =~ /^\s*places\s*=\s*([1-9]\d*)\s*$/m ? $1 : 1;
+}
+
+sub turn_on {
+    my $places = shift // places() // 1;
+    if ($places !~ /^[1-9]\d*$/) { print STDERR "build-queue: places is a number from 1\n"; exit 2 }
+    make_path(dirname($config));
+    open(my $out, '>', $config) or die "build-queue: $config: $!\n";
+    print $out "# How many heavy commands run at once on this computer (build-queue, personal-rules).\n",
+        "places=$places\n";
+    close($out) or die "build-queue: $config: $!\n";
+    status();
+}
+
+sub turn_off {
+    if (-e $config) { unlink($config) or die "build-queue: $config: $!\n" }
+    status();
+}
+
+# The heavy commands of the repository around the folder $1: (its folder, patterns...), or nothing.
+sub heavy {
+    my ($dir) = @_;
+    while (!-f "$dir/$record") {
+        # The folder of a worktree or a clone is as far as a repository goes.
+        return () if -e "$dir/.git" || dirname($dir) eq $dir;
+        $dir = dirname($dir);
+    }
+    my ($inside, @patterns);
+    for (split /\r?\n/, read_file("$dir/$record") // '') {
+        if (/^build-queue:/) { $inside = 1; next }
+        next if !$inside || /^\s*(#|$)/;
+        last unless /^\s*-\s+(.*?)\s*$/;
+        my $item = $1;
+        if ($item =~ /^'([^']*)'/ || $item =~ /^"([^"]*)"/) { $item = $1 }
+        else { $item =~ s/\s+#.*// }
+        push @patterns, $item if length $item;
+    }
+    return @patterns ? ($dir, @patterns) : ();
+}
+
+# --- the line
+
+# Runs $1 while no other build-queue changes the line.
+sub locked {
+    my ($code) = @_;
+    make_path($state, { mode => 0700 });
+    sysopen(my $lock, "$state/lock", O_RDWR | O_CREAT, 0600) or die "build-queue: $state/lock: $!\n";
+    until (flock($lock, LOCK_EX)) { die "build-queue: $state/lock: $!\n" unless $!{EINTR} }
+    my @result = $code->();
+    close($lock);
+    return @result;
+}
+
+# The tickets in use, first one first, as [number, text]. Removes those whose command ended without
+# doing so. $1 is the caller's own number, whose lock it holds itself. Call it from locked().
+sub tickets {
+    my ($own) = @_;
+    opendir(my $folder, $state) or die "build-queue: $state: $!\n";
+    my @numbers = sort { $a <=> $b } map { /^(\d+)\.ticket$/ ? $1 : () } readdir($folder);
+    closedir($folder);
+    my @tickets;
+    for my $number (@numbers) {
+        my $path = "$state/$number.ticket";
+        if (!defined $own || $number != $own) {
+            open(my $ticket, '+<', $path) or next;
+            if (flock($ticket, LOCK_EX | LOCK_NB)) {
+                close($ticket);
+                unlink($path);
+                next;
+            }
+        }
+        push @tickets, [$number, read_file($path) // ''];
+    }
+    return @tickets;
+}
+
+sub described { my ($ticket) = @_; (my $text = $ticket->[1]) =~ s/\s+$//; return $text || 'a command' }
+
+sub status {
+    my $places = places();
+    if (!defined $places) {
+        print "build-queue is off on this computer: every command runs at once (build-queue --on turns it on)\n";
+    }
+    else { print "build-queue is on: places=$places ($config)\n" }
+    my @tickets = -d $state ? locked(\&tickets) : ();
+    for my $i (0 .. $#tickets) {
+        print $i < ($places // 0) ? 'runs:  ' : 'waits: ', described($tickets[$i]), "\n";
+    }
+    print "nothing runs or waits\n" if defined $places && !@tickets;
+}
+
+# --- running a command
+
+sub run {
+    my @command = @_;
+    if (!defined places() || $ENV{BUILD_QUEUE_INSIDE}) { exec_or_die(@command) }
+
+    my $name = join ' ', @command;
+    $name =~ s/\s+/ /g;
+    $name = substr($name, 0, 77) . '...' if length $name > 80;
+
+    # Perl closes this file in the programs it starts, so only this process holds the place.
+    my ($number, $ticket);
+    my $leave = sub { unlink("$state/$number.ticket") if defined $number; undef $number };
+    my $child;
+    for my $signal (qw(INT TERM HUP)) {
+        $SIG{$signal} = sub {
+            if ($child) { signal_tree($signal, $child); return }
+            $leave->();
+            print STDERR "build-queue: stopped while waiting: $name\n";
+            $SIG{$signal} = 'DEFAULT';
+            kill $signal, $$;
+        };
+    }
+    my $me = "`$name` in " . basename(getcwd() // '?') . ' (process ' . $$ . strftime(', since %H:%M)', localtime);
+    locked(sub {
+        my @before = tickets();
+        my $next = @before ? $before[-1][0] + 1 : 1;
+        sysopen($ticket, "$state/$next.ticket", O_RDWR | O_CREAT | O_TRUNC, 0600)
+            or die "build-queue: $state/$next.ticket: $!\n";
+        flock($ticket, LOCK_EX | LOCK_NB) or die "build-queue: $state/$next.ticket: $!\n";
+        $number = $next;
+        syswrite($ticket, "$me\n");
+    });
+
+    my $waited = 0;
+    my $said   = '';
+    while (1) {
+        my @ahead = grep { $_->[0] < $number } locked(sub { tickets($number) });
+        # Turned off meanwhile: nobody waits any more.
+        my $places = places() // last;
+        last if @ahead < $places;
+        my $for = join '', map { "\n  " . described($_) } @ahead;
+        if ($for ne $said) {
+            print STDERR "build-queue: $name waits, as $places may run at once on this computer. Ahead of it:$for\n";
+            $said = $for;
+        }
+        select(undef, undef, undef, 1);
+        $waited = 1;
+    }
+    print STDERR "build-queue: $name starts\n" if $waited;
+
+    # A signal between the fork and its result must not be lost, so it is handled only after.
+    my $signals = POSIX::SigSet->new(POSIX::SIGINT(), POSIX::SIGTERM(), POSIX::SIGHUP());
+    my $before  = POSIX::SigSet->new;
+    POSIX::sigprocmask(POSIX::SIG_BLOCK(), $signals, $before);
+    my $pid = fork() // die "build-queue: fork: $!\n";
+    if (!$pid) {
+        $SIG{$_} = 'DEFAULT' for qw(INT TERM HUP);
+        POSIX::sigprocmask(POSIX::SIG_SETMASK(), $before);
+        $ENV{BUILD_QUEUE_INSIDE} = 1;
+        exec_or_die(@command);
+    }
+    $child = $pid;
+    POSIX::sigprocmask(POSIX::SIG_SETMASK(), $before);
+
+    # The place is free when the command has ended, not when it is asked to.
+    until (waitpid($pid, 0) == $pid) { last unless $!{EINTR} }
+    my $result = $?;
+    $child = undef;
+    $leave->();
+    if (my $signal = $result & 127) {
+        $SIG{$_} = 'DEFAULT' for qw(INT TERM HUP);
+        kill $signal, $$;
+        exit 128 + $signal;
+    }
+    exit $result >> 8;
+}
+
+sub exec_or_die {
+    no warnings 'exec';
+    exec { $_[0] } @_;
+    print STDERR "build-queue: $_[0]: $!\n";
+    exit 127;
+}
+
+# Sends the signal to process $2 and all below it: a build tool that gets it alone may leave its
+# compilers running.
+sub signal_tree {
+    my ($signal, $top) = @_;
+    my %children;
+    if (open(my $ps, '-|', 'ps', '-Ao', 'pid=,ppid=')) {
+        while (<$ps>) { push @{ $children{$2} }, $1 if /(\d+)\s+(\d+)/ }
+        close($ps);
+    }
+    my @all = ($top);
+    for (my $i = 0; $i < @all; $i++) { push @all, @{ $children{ $all[$i] } // [] } }
+    kill $signal, @all;
+}
+
+# --- the hooks
+
+sub notice {
+    exit 0 unless defined places();
+    my ($dir, @patterns) = heavy(getcwd() // '.') or exit 0;
+    my @heavy = map { "`$_`" } grep { !/^!/ } @patterns;
+    my @quick = map { /^!(.*)/ ? "`$1`" : () } @patterns;
+    print "**Heavy commands take turns on this computer.** Put `build-queue` in front of: ",
+        join(', ', @heavy), (@quick ? ' (not: ' . join(', ', @quick) . ')' : ''),
+        ". Example: `build-queue $1`. It waits for its turn and says for what, so run it in the background. ",
+        "`build-queue` alone says who runs and waits. Never stop another session's run.\n"
+        if "@heavy" =~ /`([^`*]*)/;
+}
+
+# The simple commands of a shell command line, roughly: enough to find a build in it. What is in quotes
+# or a here-document is text.
+sub simple_commands {
+    my ($line) = @_;
+    $line =~ s/\\\n/ /g;
+    $line =~ s/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n.*?\n\s*\2(?=\n|$)/$3/gs;
+    # Separators in quotes do not separate.
+    $line =~ s/('[^']*'|"(?:[^"\\]|\\.)*")/my $q = $1; $q =~ tr{;&|()\n`}{ }; $q/ges;
+    my @commands;
+    for (split /[;&|()\n`]+|\$\(|(?<!\S)(?:do|then|else|if|while|until|!|\{)(?=\s)/, $line) {
+        s/^\s+|\s+$//g;
+        s/\s+/ /g;
+        # What may stand before the command itself.
+        1 while s/^(?:\w+=(?:'[^']*'|"[^"]*"|\S*)|env|time|nohup|exec|command|caffeinate(?: -\w+)*|nice(?: -n ?-?\d+| -\d+)?|timeout(?: -\S+)* \S+) +//;
+        push @commands, $_ if length;
+    }
+    return @commands;
+}
+
+# Whether the command $1 starts with the words of a pattern, in which * stands for anything.
+sub matches {
+    my ($command, $pattern) = @_;
+    my $regex = join '.*', map { quotemeta } split /\*/, $pattern, -1;
+    return $command =~ /^$regex(?:\s|$)/s;
+}
+
+# Returns the exit code: 2 refuses the call, and the session reads why. An error of its own must never do that.
+sub guard {
+    return 0 unless defined places();
+    my $input = do { local $/; <STDIN> } // '';
+    # The two texts are all that is needed, and JSON::PP is not in every perl.
+    my $text = qr/"((?:[^"\\]|\\.)*)"/s;
+    my ($command) = $input =~ /"tool_input"\s*:\s*\{.*?"command"\s*:\s*$text/s or return 0;
+    my ($cwd) = $input =~ /"cwd"\s*:\s*$text/;
+    my %escapes = (n => "\n", t => "\t", r => "\r", b => "\b", f => "\f");
+    for ($command, $cwd) {
+        next unless defined;
+        s/\\(?:u([0-9a-fA-F]{4})|(.))/defined $1 ? (hex $1 < 128 ? chr hex $1 : '?') : $escapes{$2} \/\/ $2/ges;
+    }
+    my ($dir, @patterns) = heavy($cwd // getcwd() // '.') or return 0;
+    my @found;
+    for my $simple (simple_commands($command)) {
+        next if grep { /^!(.*)/ && matches($simple, $1) } @patterns;
+        next unless grep { !/^!/ && matches($simple, $_) } @patterns;
+        push @found, 'build-queue ' . (length $simple > 80 ? substr($simple, 0, 77) . '...' : $simple);
+    }
+    return 0 unless @found;
+    print STDERR "Heavy commands take turns on this computer. Put build-queue in front, and run it in the ",
+        "background, as it may wait:\n", map { "  $_\n" } @found;
+    return 2;
+}

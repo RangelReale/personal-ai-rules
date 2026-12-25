@@ -12,7 +12,7 @@ The rules are plain Markdown; read them directly:
 - Language rules: `plugins/personal-rules/skills/{android,rust,go,cpp}/SKILL.md`.
 - What a repository should hold, and how to check and fix it:
   `plugins/personal-rules/reference/features.md`.
-- Commands (procedures): `plugins/personal-rules/skills/{new-project,check,establish,ci-mode,ci-pause,merge-queue,integration-branch,promote,split-platforms,ask-multiple,mmp,coordinate-prs,release,add-*}/SKILL.md`.
+- Commands (procedures): `plugins/personal-rules/skills/{new-project,check,establish,ci-mode,ci-pause,build-queue,merge-queue,integration-branch,promote,split-platforms,ask-multiple,mmp,coordinate-prs,release,add-*}/SKILL.md`.
   `${CLAUDE_PLUGIN_ROOT}` in them means `plugins/personal-rules/` of this repository.
 
 ## Working on this repository
@@ -22,7 +22,8 @@ The always-on rules apply here too. In addition:
 - **Layout.** `.claude-plugin/marketplace.json` (Claude Code marketplace) → `plugins/personal-rules/`
   (dual Claude Code & Antigravity plugin: `plugin.json` for Antigravity, `.claude-plugin/plugin.json`
   for Claude Code, `rules/AGENTS.md` loaded natively by Antigravity and via `hooks/hooks.json` at
-  session start in Claude Code, `skills/`, `reference/`, `templates/`, `scripts/`).
+  session start in Claude Code, `skills/`, `reference/`, `templates/`, `scripts/`,
+  and `bin/`, whose programs are on the PATH of Claude Code's sessions).
   `.github/workflows/` holds the reusable workflows (`on: workflow_call`) that project callers pin by
   tag, plus this repository's own `ci.yml` and `release.yml`.
 - **Keep `rules/AGENTS.md` short** (tests fail at 9000 bytes): it is injected into every session.

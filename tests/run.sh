@@ -886,6 +886,106 @@ expect "queue-cleanup: runs cannot be read" "$(RUNS=FAIL cleanup)" "1 "
 expect "queue-cleanup: every pass looks again" "$(PASSES=2 cleanup)" "0 2 2"
 unset RUNS REFS
 
+# --- bin/build-queue: heavy commands take turns, here with sleep in their place
+BQ="$root/plugins/personal-rules/bin/build-queue"
+bq="$tmp/bq"
+mkdir -p "$bq/main/.github" && cd "$bq/main" || exit 1
+export XDG_CONFIG_HOME="$bq/config" XDG_STATE_HOME="$bq/state"
+cat > .github/personal-rules.yml <<'YML'
+language: cpp
+build-queue:   # what takes turns
+  - task test
+  - "cmake --build"   # each configuration
+  # a comment
+  - ctest
+  - '!ctest*-R*'
+  - task ios
+  - '!task ios -- core'
+components:
+  - name: ios
+YML
+git init -q -b master && git add -A
+git -c user.email=test@example.com -c user.name=test commit -qm base
+git worktree add -q "$bq/one" && git worktree add -q "$bq/two"
+# A stand-in for a build: notes its start and end in $bq/log.
+job() { echo "echo +$1 >> '$bq/log'; sleep $2; echo -$1 >> '$bq/log'"; }
+said() { for _ in $(seq 300); do grep -qs -e "$2" "$1" && return; sleep 0.1; done; echo "never said: $2"; }
+
+"$BQ" sh -c 'exit 7'
+expect "build-queue: off, it only runs the command" "$? $(ls "$bq")" "7 $(printf 'main\none\ntwo')"
+"$BQ" --on > /dev/null
+expect "build-queue: one place unless told otherwise" "$("$BQ" --status | head -1 | cut -d' ' -f4)" "places=1"
+"$BQ" sh -c 'exit 7'
+expect "build-queue: the exit code" "$?" 7
+"$BQ" no-such-command 2> /dev/null
+expect "build-queue: a command that is not there" "$?" 127
+expect "build-queue: arguments stay as they are" "$("$BQ" printf '%s|' 'a b' '*' '')" 'a b|*||'
+
+(cd "$bq/one" && exec "$BQ" sh -c "$(job one 2)") & said "$bq/log" +one
+(cd "$bq/two" && exec "$BQ" sh -c "$(job two 0)" 2> "$bq/two.err") & said "$bq/two.err" "in one (process"
+expect "build-queue: status names both" "$("$BQ" | sed -n 's/^\([a-z]*\): .* in \([a-z]*\) (.*/\1 \2/p' | joined_lines)" "runs one waits two"
+wait
+expect "build-queue: two worktrees take turns" "$(joined_lines < "$bq/log")" "+one -one +two -two"
+expect "build-queue: the line is empty after" "$("$BQ" | tail -1)" "nothing runs or waits"
+
+"$BQ" --on 2 > /dev/null; : > "$bq/log"
+"$BQ" sh -c "$(job a 30)" & a=$!
+"$BQ" sh -c "$(job b 30)" & b=$!
+said "$bq/log" +a; said "$bq/log" +b
+"$BQ" sh -c "$(job c 0)" 2> "$bq/c.err" & c=$!
+said "$bq/c.err" "as 2 may run at once"
+expect "build-queue: two places run two" "$(sort "$bq/log" | joined_lines)" "+a +b"
+kill -TERM "$a"; wait "$a" 2> /dev/null; ended=$?; wait "$c"
+expect "build-queue: a run told to stop frees its place" "$ended $(tail -2 "$bq/log" | joined_lines)" "143 +c -c"
+kill -TERM "$b"; wait "$b" 2> /dev/null
+expect "build-queue: and stops its command" "$(pgrep -f "echo -[ab] >> '$bq/log'" | wc -l | tr -d ' ')" 0
+
+"$BQ" --on 1 > /dev/null; : > "$bq/log"
+"$BQ" sh -c "$(job a 20)" & a=$!
+said "$bq/log" +a
+"$BQ" sh -c "$(job b 0)" 2> "$bq/b.err" & b=$!
+said "$bq/b.err" "Ahead of it"
+"$BQ" sh -c "$(job c 0)" 2> "$bq/c.err" & c=$!
+said "$bq/c.err" "echo +b"
+kill -TERM "$b"; wait "$b" 2> /dev/null
+kill -KILL "$a"; wait "$a" 2> /dev/null; wait "$c"
+pkill -f "echo -a >> '$bq/log'"  # what the killed one left running
+expect "build-queue: a killed run and one that gave up block nobody" "$(joined_lines < "$bq/log")" "+a +c -c"
+
+out=$("$BQ" "$BQ" echo inside)
+expect "build-queue: one inside another does not wait for itself" "$out" inside
+# shellcheck disable=SC2016 # for the inner shell
+"$BQ" sh -c 'sleep 20 > /dev/null 2>&1 & echo $! > "$0"' "$bq/daemon"
+expect "build-queue: what stays in the background holds no place" "$("$BQ" | tail -1)" "nothing runs or waits"
+kill "$(cat "$bq/daemon")"
+
+guard() { # what the hook does with the Bash command $1 in folder $2: the commands it wants in the queue
+  jq -n --arg c "$1" --arg d "${2:-$bq/one}" \
+    '{cwd: $d, tool_name: "Bash", tool_input: {description: "says \"command\": \"ctest\"", command: $c}}' |
+    "$BQ" --guard 2>&1 | sed -n 's/^  build-queue //p' | joined_lines
+}
+expect "guard: a heavy command" "$(guard 'task test 2>&1 | tail -5')" "task test 2>"
+expect "guard: names each one" "$(guard $'cd x && cmake --preset macos &&\nJOBS=4 cmake --build --preset macos -j 8 && time ctest --preset macos')" \
+  "cmake --build --preset macos -j 8 ctest --preset macos"
+expect "guard: lets the quick ones pass" "$(guard 'task ios -- core; ctest --preset macos -R tst_one; task tests')" ""
+expect "guard: but not beside a heavy one" "$(guard 'task ios -- core && task ios')" "task ios"
+expect "guard: with build-queue in front" "$(guard 'build-queue task test > log 2>&1; tail log')" ""
+expect "guard: text is no command" "$(guard $'git commit -m "x; ctest" && grep "a|ctest" f; cat <<\'EOF\'\nctest --all\nEOF\necho task test')" ""
+mkdir -p "$bq/other/.git"
+expect "guard: a repository that did not opt in" "$(guard 'task test' "$bq/other")" ""
+echo '{"cwd":"'"$bq/one"'","tool_input":{"command":"task test"}}' > "$bq/call"
+"$BQ" --guard < "$bq/call" 2> /dev/null
+expect "guard: exit code 2 refuses the call" "$?" 2
+"$BQ" --guard < /dev/null
+expect "guard: an input it does not know" "$?" 0
+cd "$bq/one" || exit 1
+# shellcheck disable=SC2016 # the backquotes are Markdown
+expect "notice: names what takes turns" "$("$BQ" --notice | grep -c 'in front of: `task test`, `cmake --build`, `ctest`, `task ios` (not: ')" 1
+"$BQ" --off > /dev/null
+"$BQ" --guard < "$bq/call"
+expect "guard: silent while the computer did not opt in" "$? $("$BQ" --notice)" "0 "
+unset XDG_CONFIG_HOME XDG_STATE_HOME
+
 # --- the always-on rules fit the SessionStart context limit, and plugin manifests stay in sync
 cd "$root" || exit 1
 size=$(wc -c < plugins/personal-rules/rules/AGENTS.md)

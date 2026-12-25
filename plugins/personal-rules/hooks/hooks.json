@@ -11,6 +11,23 @@
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/ci-paused.sh\" --notice",
             "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "[ ! -f \"${XDG_CONFIG_HOME:-$HOME/.config}/personal-rules/build-queue\" ] || \"${CLAUDE_PLUGIN_ROOT}/bin/build-queue\" --notice",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -f \"${XDG_CONFIG_HOME:-$HOME/.config}/personal-rules/build-queue\" ] || \"${CLAUDE_PLUGIN_ROOT}/bin/build-queue\" --guard",
+            "timeout": 10
           }
         ]
       }
