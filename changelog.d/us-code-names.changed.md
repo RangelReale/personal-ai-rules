@@ -1,0 +1,1 @@
+- The always-on rules ask for US English spelling in the names in code too. Stored and protocol names stay as they are.
