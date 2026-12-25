@@ -1,1 +1,0 @@
-- Quote `argument-hint` in `merge-queue/SKILL.md` so its YAML frontmatter parses cleanly in Antigravity.

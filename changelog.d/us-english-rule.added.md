@@ -1,1 +1,0 @@
-- The always-on rules ask for US English spelling in everything written, unless the user asks otherwise.

@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.12.0] - 2026-12-25
+
+### Added
+
+- The always-on rules ask for US English spelling in everything written, unless the user asks otherwise.
+
+### Fixed
+
+- Quote `argument-hint` in `merge-queue/SKILL.md` so its YAML frontmatter parses cleanly in Antigravity.
+
 ## [1.11.0] - 2026-12-25
 
 ### Added
