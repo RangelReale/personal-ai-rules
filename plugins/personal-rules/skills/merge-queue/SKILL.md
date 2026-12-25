@@ -1,7 +1,7 @@
 ---
 name: merge-queue
 description: Turn GitHub's merge queue on or off for an established repository, or report its settings - "on" adds a merge queue to the master ruleset (two pull requests built at once, pull requests queued close together merged as one push) or brings an existing queue's settings up to the recommended ones, "off" removes it and requires branches to be up to date again, no argument reports the state and the settings. Records the choice as merge-queue in .github/personal-rules.yml. Use only when the user asks to turn the merge queue on or off, or about its settings.
-argument-hint: on | off | (none: report)
+argument-hint: "on | off | (none: report)"
 disable-model-invocation: true
 ---
 
