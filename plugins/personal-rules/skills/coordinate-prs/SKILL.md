@@ -80,6 +80,9 @@ Right before, for each one:
   are there (`git diff origin/master...<head>`).
 - `gh pr merge <n> --merge --match-head-commit <commit>`, with `--auto` while its checks still run.
   Never squash, rebase or force. Then confirm that it is in the queue, or set to join it.
+- **`merge-turn: true` in the record:** run `build-queue --merge-turn` in the background before each
+  merge, and `build-queue --merge-done` after it, so that no session outside this order is testing
+  meanwhile. Not while a session of this order needs the turn for its tests.
 
 With the merge queue, do not wait for one to merge before queueing the next, unless the next conflicts
 with it or goes alone. **Without it**, merge one at a time: its session merges master in, the checks

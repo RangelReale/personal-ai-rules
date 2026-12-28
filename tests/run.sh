@@ -981,7 +981,59 @@ expect "guard: an input it does not know" "$?" 0
 cd "$bq/one" || exit 1
 # shellcheck disable=SC2016 # the backquotes are Markdown
 expect "notice: names what takes turns" "$("$BQ" --notice | grep -c 'in front of: `task test`, `cmake --build`, `ctest`, `task ios` (not: ')" 1
+
+# The merge turn: one worktree at a time, here with master and two worktrees that opted in.
+turn_of() { "$BQ" | sed -n 's/^merge turn of main: \([a-z]*\).*/\1/p'; }
+merges() { jq -n --arg c "$1" --arg d "$bq/one" '{cwd: $d, tool_input: {command: $c}}' | "$BQ" --guard > /dev/null 2>&1; echo $?; }
+expect "merge turn: a repository that did not opt in" "$("$BQ" --merge-turn | cut -d: -f1) $(merges 'gh pr merge 5')" "no merge turn 0"
+for w in one two; do printf 'integration-branch: next\nmerge-turn: true   # yes\n' >> "$bq/$w/.github/personal-rules.yml"; done
+expect "merge turn: a merge without it is refused" "$(merges 'gh pr merge 5 --merge')" 2
+expect "merge turn: but not one that says it needs none" "$(merges 'MERGE_TURN=none gh pr merge 5')" 0
+expect "merge turn: nor another command" "$(merges 'gh pr view 5')" 0
+expect "merge turn: free at first" "$("$BQ" --merge-turn | head -1)" "you have the merge turn of main now"
+expect "merge turn: its worktree may merge" "$(merges 'gh pr merge 5 --merge')" 0
+expect "merge turn: asked again, it stays" "$("$BQ" --merge-turn)" "you still have the merge turn of main"
+(cd "$bq/two" && exec "$BQ" --merge-turn > "$bq/turn.out" 2> "$bq/turn.err") & t=$!
+said "$bq/turn.err" "Ahead of it"
+expect "merge turn: another worktree waits" "$(turn_of) $("$BQ" | grep -c '^  waits: main in two (process') $(wc -c < "$bq/turn.out" | tr -d ' ')" "one 1 0"
+expect "merge turn: the other one cannot give it back" "$(cd "$bq/two" && "$BQ" --merge-done | cut -d' ' -f1-4) $(turn_of)" "this worktree does not one"
+: > "$bq/log"
+(cd "$bq/two" && exec "$BQ" sh -c "$(job first 3)") & said "$bq/log" +first
+(cd "$bq/two" && exec "$BQ" sh -c "$(job later 0)" 2> "$bq/later.err") & p=$!
+said "$bq/later.err" "Ahead of it"
+"$BQ" sh -c "$(job turn 0)" 2> /dev/null
+wait "$p"
+expect "merge turn: its commands pass those that wait" "$(joined_lines < "$bq/log")" "+first -first +turn -turn +later -later"
+"$BQ" --merge-done > /dev/null; wait "$t"
+expect "merge turn: the next one gets it" "$(head -1 "$bq/turn.out") $(turn_of)" "you have the merge turn of main now two"
+BUILD_QUEUE_LEASE=1 "$BQ" --merge-turn > "$bq/turn.out" 2>&1 & t=$!
+(cd "$bq/two" && exec "$BQ" sleep 3); held=$(turn_of); wait "$t"
+expect "merge turn: a command keeps it, and it ends unused" "$held $(turn_of)" "two one"
+"$BQ" --merge-turn > /dev/null; "$BQ" --merge-done > /dev/null
+expect "merge turn: given back" "$(turn_of) $(merges 'gh pr merge 5')" " 2"
+# shellcheck disable=SC2016 # the backquotes are text
+expect "notice: names the merge turn and the branch" "$("$BQ" --notice | grep -c 'One worktree at a time merges here.*merge in `next`')" 1
+
+# The history: what waited, ran, failed, and ran again after it had passed.
+rm "$bq/state/personal-rules/build-queue/history.tsv"
+"$BQ" true; "$BQ" false; "$BQ" true; (cd "$bq/two" && "$BQ" true)
+expect "report: counts runs, failures and repeats" \
+  "$("$BQ" --report | awk '/main: / { print $1, $2, $3, $NF }' | sort | joined_lines)" "1 1 0 false 3 0 1 true"
+"$BQ" --merge-turn > /dev/null; "$BQ" --merge-done > /dev/null
+expect "report: the merge turns" "$("$BQ" --report 1 | tail -1 | cut -d, -f1)" "merge turns of main: 1"
+"$BQ" --report x 2> /dev/null
+expect "report: days that are no number" "$?" 2
+# A ticket of a plugin before 1.14.0 has no state: it goes by number, and nothing passes it.
+perl -e 'use Fcntl ":flock"; open my $f, ">", $ARGV[0]; flock $f, LOCK_EX; print $f "`old` in one (process 1)\n"; $f->flush; sleep 2' \
+  -MIO::Handle "$bq/state/personal-rules/build-queue/1.ticket" & old=$!
+# shellcheck disable=SC2016 # the backquotes are text
+for _ in $(seq 50); do "$BQ" | grep -q '^runs:  `old`' && break; sleep 0.1; done
+"$BQ" true 2> "$bq/old.err"; wait "$old"
+# shellcheck disable=SC2016 # the backquotes are text
+expect "build-queue: waits for a run of an older plugin" "$(grep -c '`old` in one' "$bq/old.err")" 1
+
 "$BQ" --off > /dev/null
+expect "merge turn: off with the computer" "$("$BQ" --merge-turn | cut -d: -f1) $(merges 'gh pr merge 5')" "no merge turn 0"
 "$BQ" --guard < "$bq/call"
 expect "guard: silent while the computer did not opt in" "$? $("$BQ" --notice)" "0 "
 unset XDG_CONFIG_HOME XDG_STATE_HOME
