@@ -1006,8 +1006,11 @@ wait "$p"
 expect "merge turn: its commands pass those that wait" "$(joined_lines < "$bq/log")" "+first -first +turn -turn +later -later"
 "$BQ" --merge-done > /dev/null; wait "$t"
 expect "merge turn: the next one gets it" "$(head -1 "$bq/turn.out") $(turn_of)" "you have the merge turn of main now two"
+# The command of the worktree with the turn runs before anyone counts the short time against it.
+(cd "$bq/two" && exec "$BQ" sh -c "$(job keeps 4)") & k=$!
+said "$bq/log" +keeps
 BUILD_QUEUE_LEASE=1 "$BQ" --merge-turn > "$bq/turn.out" 2>&1 & t=$!
-(cd "$bq/two" && exec "$BQ" sleep 3); held=$(turn_of); wait "$t"
+sleep 2; held=$(turn_of); wait "$k" "$t"
 expect "merge turn: a command keeps it, and it ends unused" "$held $(turn_of)" "two one"
 "$BQ" --merge-turn > /dev/null; "$BQ" --merge-done > /dev/null
 expect "merge turn: given back" "$(turn_of) $(merges 'gh pr merge 5')" " 2"
