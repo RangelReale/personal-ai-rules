@@ -10,6 +10,8 @@ pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1: $2"; fails=$((fails + 1)); }
 expect() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "got '$2', want '$3'"; fi; }
 joined_lines() { paste -sd' ' - ; }
+# Changes files in place: $1 the sed script, then the files. GNU and macOS sed share only `-i` with a suffix.
+edit() { local script=$1 file; shift; sed -i.edited "$script" "$@" && for file; do rm "$file.edited"; done; }
 
 # The body of the `run: |` block of the step whose line matches $2, in workflow $1.
 step_script() {
@@ -67,21 +69,21 @@ classify() {
     SKIP_AFTER_QUEUE=${SKIP_AFTER_QUEUE-macos ios} REFRESH=${REFRESH:-false} \
     IGNORE='site/ Taskfile.yml' PATH_GROUPS=$'deps: Cargo.lock deny.toml\nassets: assets/' FULL_PATHS='' \
     DEFAULT_BRANCH=master GITHUB_REF=${GITHUB_REF:-refs/pull/1/merge} GITHUB_OUTPUT=/dev/stdout \
-    bash "$tmp/classify.sh" | sed -n "s/^\(${OUT:-kind\|main\|components}\)=//p" | tr '\n' ' ' | sed 's/ $//'
+    bash "$tmp/classify.sh" | sed -nE "s/^(${OUT:-kind|main|components})=//p" | tr '\n' ' ' | sed 's/ $//'
   git reset -q --hard "$base"
 }
 echo doc > docs/a.md && echo r > README.md && git add -A && git commit -qm d
 expect "docs only" "$(classify)" 'docs false []'
-sed -i 's/"1.0.0"/"1.1.0"/' Cargo.toml Cargo.lock && git rm -q changelog.d/x.added.md
+edit 's/"1.0.0"/"1.1.0"/' Cargo.toml Cargo.lock && git rm -q changelog.d/x.added.md
 echo "## [1.1.0]" >> CHANGELOG.md && git add -A && git commit -qm v
 expect "version only" "$(classify)" 'version false []'
-sed -i 's/"1.0.0"/"1.1.0"/' Cargo.toml && echo 'edition = "2024"' >> Cargo.toml && git add -A && git commit -qm v2
+edit 's/"1.0.0"/"1.1.0"/' Cargo.toml && echo 'edition = "2024"' >> Cargo.toml && git add -A && git commit -qm v2
 expect "manifest with another change" "$(classify)" 'code true []'
-sed -i 's/version = "1" }/version = "1.2" }/' Cargo.toml && git add -A && git commit -qm dep
+edit 's/version = "1" }/version = "1.2" }/' Cargo.toml && git add -A && git commit -qm dep
 expect "dependency version is code" "$(classify)" 'code true []'
-sed -i 's/1.90/1.91/' Cargo.toml && git add -A && git commit -qm rv
+edit 's/1.90/1.91/' Cargo.toml && git add -A && git commit -qm rv
 expect "rust-version is code" "$(classify)" 'code true []'
-sed -i 's/0.4.1/0.4.2/' Cargo.lock && git add -A && git commit -qm lock
+edit 's/0.4.1/0.4.2/' Cargo.lock && git add -A && git commit -qm lock
 expect "lockfile update is code" "$(classify)" 'code true []'
 echo more >> src/main.rs && echo "- y" > changelog.d/y.fixed.md && git add -A && git commit -qm c
 expect "main code" "$(classify)" 'code true []'
@@ -98,19 +100,19 @@ expect "built-in and extra ignores" "$(classify)" 'docs false []'
 mkdir -p web && echo x > web/app.ts && git add -A && git commit -qm web
 expect "component by pattern" "$(classify)" 'code false ["web"]'
 echo x > deny.toml && mkdir -p assets && echo x > assets/a.png && git add -A && git commit -qm g
-expect "groups" "$(OUT='groups\|main' classify)" 'true ["assets","deps"]'
+expect "groups" "$(OUT='groups|main' classify)" 'true ["assets","deps"]'
 echo more >> src/main.rs && git add -A && git commit -qm pr
 expect "pull request: small matrix" "$(OUT=full classify)" false
-sed -i 's/0.4.1/0.4.2/' Cargo.lock && git add -A && git commit -qm lock2
-expect "lockfile: full matrix" "$(OUT='full\|groups' classify)" '["deps"] true'
+edit 's/0.4.1/0.4.2/' Cargo.lock && git add -A && git commit -qm lock2
+expect "lockfile: full matrix" "$(OUT='full|groups' classify)" '["deps"] true'
 mkdir -p .github/workflows && echo x > .github/workflows/ci.yml && git add -A && git commit -qm wf
 expect "workflow: full matrix" "$(OUT=full classify)" true
 echo more >> src/main.rs && git add -A && git commit -qm push
 expect "push to master: full matrix" "$(EVENT=push BEFORE=$base GITHUB_REF=refs/heads/master OUT=full classify)" true
 echo doc >> README.md && git add -A && git commit -qm mqdoc
-expect "merge queue: docs only, no build" "$(EVENT=merge_group GITHUB_REF=refs/heads/gh-readonly-queue/master/pr-1-abc OUT='kind\|full' classify)" 'docs false'
+expect "merge queue: docs only, no build" "$(EVENT=merge_group GITHUB_REF=refs/heads/gh-readonly-queue/master/pr-1-abc OUT='kind|full' classify)" 'docs false'
 echo more >> src/main.rs && git add -A && git commit -qm mqcode
-expect "merge queue: code, full matrix" "$(EVENT=merge_group GITHUB_REF=refs/heads/gh-readonly-queue/master/pr-1-abc OUT='kind\|full' classify)" 'code true'
+expect "merge queue: code, full matrix" "$(EVENT=merge_group GITHUB_REF=refs/heads/gh-readonly-queue/master/pr-1-abc OUT='kind|full' classify)" 'code true'
 # A stale base.sha: $base is older than the master that GitHub merged the pull request into, and
 # another pull request changed the Android app and a workflow in between.
 # stale_merge <name>: merges what is staged, as a pull request made from $base, into that newer master.
@@ -120,22 +122,22 @@ stale_merge() {
   git add -A && git commit -qm "other pull request"
   git merge -q --no-ff -m "merge $1" pr && git branch -qD pr
 }
-S='kind\|main\|components\|full'
+S='kind|main|components|full'
 echo more >> src/main.rs && git add -A && stale_merge code
 expect "stale base: only the pull request's own files" "$(OUT=$S classify)" 'code true [] false'
 echo doc >> README.md && git add -A && stale_merge doc
 expect "stale base: docs only" "$(OUT=$S classify)" 'docs false [] false'
-sed -i 's/"1.0.0"/"1.1.0"/' Cargo.toml Cargo.lock && git add -A && stale_merge version
+edit 's/"1.0.0"/"1.1.0"/' Cargo.toml Cargo.lock && git add -A && stale_merge version
 expect "stale base: version only" "$(OUT=$S classify)" 'version false [] false'
 echo more >> src/main.rs && git add -A && stale_merge queue
 expect "merge queue: the whole group since its base" \
-  "$(EVENT=merge_group GITHUB_REF=refs/heads/gh-readonly-queue/master/pr-1-abc OUT='main\|components' classify)" 'true ["android"]'
+  "$(EVENT=merge_group GITHUB_REF=refs/heads/gh-readonly-queue/master/pr-1-abc OUT='main|components' classify)" 'true ["android"]'
 echo more >> src/main.rs && git add -A && stale_merge target
 expect "pull_request_target: a merge at the base's tip keeps base.sha" \
-  "$(EVENT=pull_request_target GITHUB_REF=refs/heads/master OUT='main\|components' classify)" 'true ["android"]'
+  "$(EVENT=pull_request_target GITHUB_REF=refs/heads/master OUT='main|components' classify)" 'true ["android"]'
 # Tiered CI: one platform's own code, the label ci:full and ci-mode: full. T prints the outputs in
 # the order main, shared, components, groups, platforms, full.
-T='main\|shared\|components\|groups\|platforms\|full'
+T='main|shared|components|groups|platforms|full'
 echo more >> src/main.rs && git add -A && git commit -qm shared
 expect "tiers: shared code on a pull request" "$(OUT=$T classify)" 'true true [] [] [] false'
 echo x > src/tray_windows.rs && git add -A && git commit -qm win
@@ -154,7 +156,7 @@ expect "tiers: a release tag runs everything" "$(EVENT=push BEFORE=0000000000000
 echo more >> apps/android/build.gradle.kts && git add -A && git commit -qm label
 expect "ci:full label: everything" "$(FULL_LABEL=true OUT=$T classify)" "$all"
 echo doc >> README.md && git add -A && git commit -qm labeldoc
-expect "ci:full label: docs still build nothing" "$(FULL_LABEL=true OUT="kind\|$T" classify)" 'docs false false [] [] [] false'
+expect "ci:full label: docs still build nothing" "$(FULL_LABEL=true OUT="kind|$T" classify)" 'docs false false [] [] [] false'
 mkdir -p .github
 for mode in 'full' '"full"  # every run' "'full'"; do
   printf 'stage: established\nci-mode: %s\n' "$mode" > .github/personal-rules.yml && echo more >> src/main.rs && git add -A && git commit -qm mode
@@ -164,7 +166,7 @@ done
 printf '# ci-mode: full\nci-mode: tiered\n' > .github/personal-rules.yml && echo more >> src/main.rs && git add -A && git commit -qm mode
 expect "ci-mode: tiered" "$(OUT=$T classify)" 'true true [] [] [] false'
 mkdir -p .github && printf 'ci-mode: full\n' > .github/personal-rules.yml && git add -A && git commit -qm modeonly
-expect "ci-mode: the switch itself builds nothing" "$(OUT="kind\|$T" classify)" 'docs false false [] [] [] false'
+expect "ci-mode: the switch itself builds nothing" "$(OUT="kind|$T" classify)" 'docs false false [] [] [] false'
 # Merge queue: a push to master skips macOS (and the ios component), which a daily refresh builds.
 mq() { mkdir -p .github && printf 'stage: established\nmerge-queue: %s\n' "${1:-true}" > .github/personal-rules.yml; }
 mq && echo more >> src/main.rs && git add -A && git commit -qm q1
@@ -180,10 +182,10 @@ expect "merge queue: skip-after-queue empty builds everything on master" "$(SKIP
 mq false && echo more >> src/main.rs && git add -A && git commit -qm q5
 expect "no merge queue: a push to master builds everything" "$(EVENT=push BEFORE=$base GITHUB_REF=refs/heads/master OUT=full classify)" true
 mq && echo doc >> README.md && git add -A && git commit -qm q6
-expect "merge queue: docs on master build nothing" "$(EVENT=push BEFORE=$base GITHUB_REF=refs/heads/master OUT="kind\|full" classify)" 'docs false'
+expect "merge queue: docs on master build nothing" "$(EVENT=push BEFORE=$base GITHUB_REF=refs/heads/master OUT="kind|full" classify)" 'docs false'
 # The refresh run: macOS and the quick tier, no components or groups.
 old="$(($(date +%s) - 3 * 86400)) +0000"  # a commit from three days ago
-R="kind\|$T"
+R="kind|$T"
 mq && echo more >> src/main.rs && git add -A && git commit -qm r1
 expect "refresh: a manual run builds macOS" "$(REFRESH=true EVENT=workflow_dispatch GITHUB_REF=refs/heads/master OUT=$R classify)" \
   'code true false [] [] ["macos"] false'
@@ -213,11 +215,11 @@ for ev in pull_request merge_group; do
   expect "linux-first: shared code, $ev" "$(EVENT=$ev GITHUB_REF=$Q OUT=$T classify)" 'true true [] [] ["linux"] false'
   lf && echo x > src/tray_windows.rs && git add -A && git commit -qm l2
   expect "linux-first: one platform's code, $ev" "$(EVENT=$ev GITHUB_REF=$Q OUT=$T classify)" 'true false [] [] ["linux","windows"] false'
-  lf && sed -i 's/0.4.1/0.4.2/' Cargo.lock && git add -A && git commit -qm l3
+  lf && edit 's/0.4.1/0.4.2/' Cargo.lock && git add -A && git commit -qm l3
   expect "linux-first: a lockfile, $ev" "$(EVENT=$ev GITHUB_REF=$Q OUT=full classify)" true
 done
 lf && echo doc >> README.md && git add -A && git commit -qm l4
-expect "linux-first: docs in the queue build nothing" "$(EVENT=merge_group GITHUB_REF=$Q OUT="kind\|$T" classify)" 'docs false false [] [] [] false'
+expect "linux-first: docs in the queue build nothing" "$(EVENT=merge_group GITHUB_REF=$Q OUT="kind|$T" classify)" 'docs false false [] [] [] false'
 lf && echo more >> src/main.rs && git add -A && git commit -qm l5
 expect "linux-first: ci:full still runs everything" "$(FULL_LABEL=true OUT=$T classify)" "$all"
 for queue in true false; do
@@ -244,7 +246,7 @@ expect "label: ci:windows" "$(LABELS='["bug","ci:windows"]' OUT=$T classify)" 't
 echo more >> src/main.rs && git add -A && git commit -qm n2
 expect "label: a component, and an unknown name" "$(LABELS='["ci:ios","ci:nope","ios"]' OUT=$T classify)" 'true true ["ios"] [] [] false'
 echo doc >> README.md && git add -A && git commit -qm n3
-expect "label: docs still build nothing" "$(LABELS='["ci:windows","ci:ios"]' OUT="kind\|$T" classify)" 'docs false false [] [] [] false'
+expect "label: docs still build nothing" "$(LABELS='["ci:windows","ci:ios"]' OUT="kind|$T" classify)" 'docs false false [] [] [] false'
 echo more >> apps/android/build.gradle.kts && git add -A && git commit -qm n4
 expect "label: a platform needs the main build" "$(LABELS='["ci:macos"]' OUT=$T classify)" 'true false ["android"] [] ["macos"] false'
 echo more >> src/main.rs && git add -A && git commit -qm n5
@@ -256,7 +258,7 @@ for name in next '"next"  # batches' work/next; do
   ib "$name" && echo more >> src/main.rs && git add -A && git commit -qm i1
   expect "integration ($name): shared code" "$(OUT=$T classify)" 'true true [] [] ["linux"] false'
 done
-ib && echo x > src/tray_windows.rs && sed -i 's/0.4.1/0.4.2/' Cargo.lock && git add -A && git commit -qm i2
+ib && echo x > src/tray_windows.rs && edit 's/0.4.1/0.4.2/' Cargo.lock && git add -A && git commit -qm i2
 expect "integration: a platform's code and a lockfile stay on Linux" "$(OUT=$T classify)" 'true true [] ["deps"] ["linux"] false'
 ib && echo x > src/tray_windows.rs && git add -A && git commit -qm i3
 expect "integration: labels add platforms" "$(LABELS='["ci:windows","ci:macos"]' OUT=$T classify)" 'true false [] [] ["linux","macos","windows"] false'
@@ -269,7 +271,7 @@ expect "integration: ci:full runs everything" "$(FULL_LABEL=true LABELS='["ci:fu
 ib next 'ci-mode: full' && echo more >> src/main.rs && git add -A && git commit -qm i7
 expect "integration: ci-mode full runs everything" "$(OUT=$T classify)" "$all"
 ib && echo doc >> README.md && git add -A && git commit -qm i8
-expect "integration: docs build nothing" "$(OUT="kind\|$T" classify)" 'docs false false [] [] [] false'
+expect "integration: docs build nothing" "$(OUT="kind|$T" classify)" 'docs false false [] [] [] false'
 ib && echo more >> src/main.rs && git add -A && git commit -qm i9
 expect "integration: a push to master is Linux only" "$(EVENT=push BEFORE=$base GITHUB_REF=refs/heads/master OUT=$T classify)" \
   'true true [] [] ["linux"] false'
@@ -314,7 +316,7 @@ for w in go-ci rust-ci cpp-ci; do
   expect "$w: a larger runner keeps its other fields" "$(add "[$E]" "[$Q]" '["windows"]')" "matrix=[$Q,$E]"
 done
 echo doc >> README.md && git add -A && git commit -qm pushdoc
-expect "docs push to master: no build" "$(EVENT=push BEFORE=$base GITHUB_REF=refs/heads/master OUT='kind\|full' classify)" 'docs false'
+expect "docs push to master: no build" "$(EVENT=push BEFORE=$base GITHUB_REF=refs/heads/master OUT='kind|full' classify)" 'docs false'
 
 # --- cpp-ci.yml: how many tests run at once
 step_script "$W/cpp-ci.yml" "name: Tests at once" > "$tmp/testjobs.sh"
@@ -421,7 +423,7 @@ new_version
 expect "changelog-check: integration branch, a promotion with a new version passes" "$(clcheck)" 0
 echo "- by hand" >> CHANGELOG.md && git add -A && git commit -qm edit
 expect "changelog-check: integration branch, an edit without a new version fails" "$(clcheck)" 1
-sed -i '/^## \[1.0.0\]/d' CHANGELOG.md && git add -A && git commit -qm edit
+edit '/^## \[1.0.0\]/d' CHANGELOG.md && git add -A && git commit -qm edit
 expect "changelog-check: integration branch, taking a version out fails" "$(clcheck)" 1
 echo "# integration-branch: next" > .github/personal-rules.yml && git add -A && git commit -qm off
 kbase=$(git rev-parse HEAD)
@@ -442,9 +444,9 @@ stale_release() {
 }
 echo more >> main.c && git add -A && stale_release new.added.md
 expect "changelog-check: stale base, another pull request's release passes" "$(clcheck)" 0
-sed -i '1s/$/ edited/' CHANGELOG.md && git add -A && stale_release z.added.md
+edit '1s/$/ edited/' CHANGELOG.md && git add -A && stale_release z.added.md
 expect "changelog-check: stale base, a release does not hide an edit" "$(clcheck)" 1
-sed -i '1s/$/ edited/' CHANGELOG.md && git add -A && stale_release z.added.md
+edit '1s/$/ edited/' CHANGELOG.md && git add -A && stale_release z.added.md
 expect "changelog-check: pull_request_target keeps base.sha" "$(EVENT=pull_request_target clcheck)" 0
 
 # --- changelog.sh and the notes release-publish.yml extracts
@@ -710,9 +712,9 @@ expect "wait-merged: all with none open" "$(OPEN_PRS="$tmp/wm/none.json" wait_me
     git checkout -q --detach "$2" && eval "$3" && git add . && git commit -qm "pr $1" &&
       git push -q origin "HEAD:refs/pull/$1/head" && git tag "pr$1"
   }
-  pull 1 master 'sed -i s/^1$/one/ list.txt'
-  pull 2 master 'sed -i s/^9$/nine/ list.txt'
-  pull 3 master 'sed -i s/^1$/uno/ list.txt'
+  pull 1 master 'edit s/^1$/one/ list.txt'
+  pull 2 master 'edit s/^9$/nine/ list.txt'
+  pull 3 master 'edit s/^1$/uno/ list.txt'
   pull 4 pr2 'echo b > b.txt'
   git branch -q feature pr1 && git checkout -q master
 ) > "$tmp/po.log" 2>&1
@@ -758,7 +760,7 @@ expect "pr-overview: order leaves out the one that conflicts" \
   "$(overview order 1,3,2 | cut -d' ' -f1,2 | joined_lines)" "ok #1 conflict #3 ok #2 exit 1"
 expect "pr-overview: order with one that is not open" "$(overview order 9 | tail -1)" "exit 3"
 expect "pr-overview: changes no branch and no file" "$(git for-each-ref; git status --short)" "$before"
-git commit -q --allow-empty -m moved && sed -i 's/^1$/eins/' list.txt && git commit -qam moved && git push -q origin master
+git commit -q --allow-empty -m moved && edit 's/^1$/eins/' list.txt && git commit -qam moved && git push -q origin master
 out=$(overview)
 has "one that conflicts with the base" '^conflict: #1 master: list.txt$'
 QUEUE='{"data":{"repository":{"mergeQueue":null}}}'
