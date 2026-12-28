@@ -6,6 +6,9 @@
 #   build-queue                             says who runs and who waits
 #   build-queue --on [<places>]             opts this computer in; <places> commands run at once (1)
 #   build-queue --off                       opts it out
+#   build-queue --merge-turn                waits for this repository's merge turn, or keeps it
+#   build-queue --merge-done                gives it back
+#   build-queue --report [<days>]           how long commands waited and ran, and what ran again (7)
 #
 # Nothing queues unless this computer opted in: then the file `build-queue` is in
 # ${XDG_CONFIG_HOME:-~/.config}/personal-rules, with the line `places=<number>`. Without it, the command
@@ -14,13 +17,21 @@
 # (reference/features.md). Two hooks read both (hooks/hooks.json):
 #
 #   build-queue --notice    SessionStart: tells the session which commands take turns
-#   build-queue --guard     PreToolUse of Bash: refuses such a command without build-queue in front
+#   build-queue --guard     PreToolUse of Bash: refuses such a command without build-queue in front,
+#                           and `gh pr merge` without the merge turn
 #
 # How it works: each command holds a ticket, a file named by its number in the line, and a lock (flock)
 # on it. The first <places> tickets whose lock is held run. The system drops a lock when its process
 # ends, however it ends, so a killed run never blocks the line. The command itself does not inherit the
 # lock: what it leaves in the background, such as a Gradle daemon, holds no place.
 # BUILD_QUEUE_INSIDE is set for the command, so that a build-queue inside it does not wait for itself.
+#
+# The merge turn: in a repository with `merge-turn: true` in the record, one worktree at a time brings
+# its branch up to date, tests and merges, so no merge makes the tests of another one worthless. A
+# worktree holds it over many commands, so no process can hold a lock for it: a file names the
+# worktree, and the turn ends by itself after 20 minutes without a build-queue command there. A
+# command that waits or runs keeps it (a shared lock on that file). The commands of the worktree that
+# holds a turn go before all others that wait.
 use strict;
 use warnings;
 use Fcntl qw(:DEFAULT :flock);
@@ -33,6 +44,9 @@ my $home   = $ENV{HOME} // '';
 my $config = ($ENV{XDG_CONFIG_HOME} || "$home/.config") . '/personal-rules/build-queue';
 my $state  = ($ENV{XDG_STATE_HOME} || "$home/.local/state") . '/personal-rules/build-queue';
 my $record = '.github/personal-rules.yml';
+my $history = "$state/history.tsv";
+# Seconds without a build-queue command after which a merge turn ends by itself.
+my $lease = ($ENV{BUILD_QUEUE_LEASE} // '') =~ /^(\d+)$/ ? $1 : 1200;
 
 $| = 1;
 my $first = $ARGV[0] // '--status';
@@ -41,8 +55,11 @@ elsif ($first eq '--on')     { turn_on($ARGV[1]) }
 elsif ($first eq '--off')    { turn_off() }
 elsif ($first eq '--notice') { notice() }
 elsif ($first eq '--guard')  { exit(eval { guard() } // 0) }
+elsif ($first eq '--merge-turn') { merge_turn() }
+elsif ($first eq '--merge-done') { merge_done() }
+elsif ($first eq '--report')     { report($ARGV[1]) }
 elsif ($first =~ /^-/) {
-    print STDERR "usage: build-queue [<command>... | --status | --on [<places>] | --off]\n";
+    print STDERR "usage: build-queue [<command>... | --status | --on [<places>] | --off | --merge-turn | --merge-done | --report [<days>]]\n";
     exit($first eq '--help' ? 0 : 2);
 }
 else { run(@ARGV) }
@@ -81,16 +98,22 @@ sub turn_off {
     status();
 }
 
-# The heavy commands of the repository around the folder $1: (its folder, patterns...), or nothing.
-sub heavy {
+# The record of the repository around the folder $1: (its folder, its text), or nothing.
+sub record_of {
     my ($dir) = @_;
     while (!-f "$dir/$record") {
         # The folder of a worktree or a clone is as far as a repository goes.
         return () if -e "$dir/.git" || dirname($dir) eq $dir;
         $dir = dirname($dir);
     }
+    return ($dir, read_file("$dir/$record") // '');
+}
+
+# The heavy commands in the record $1: patterns.
+sub heavy {
+    my ($text) = @_;
     my ($inside, @patterns);
-    for (split /\r?\n/, read_file("$dir/$record") // '') {
+    for (split /\r?\n/, $text // '') {
         if (/^build-queue:/) { $inside = 1; next }
         next if !$inside || /^\s*(#|$)/;
         last unless /^\s*-\s+(.*?)\s*$/;
@@ -99,7 +122,28 @@ sub heavy {
         else { $item =~ s/\s+#.*// }
         push @patterns, $item if length $item;
     }
-    return @patterns ? ($dir, @patterns) : ();
+    return @patterns;
+}
+
+sub has_merge_turn { return ($_[0] // '') =~ /^merge-turn:\s*true\b/m }
+
+# The branch that the pull requests of the record $1 go to, as text for a message.
+sub target { return ($_[0] // '') =~ /^integration-branch:\s*["']?([\w.\/-]+)/m ? "`$1`" : 'the default branch' }
+
+# The git repository around the current folder: its id (one for all its worktrees), its name, this
+# worktree's folder and commit. Nothing outside a repository.
+sub repository {
+    open(my $git, '-|', 'git rev-parse --path-format=absolute --git-common-dir --show-toplevel HEAD 2>/dev/null')
+        or return undef;
+    chomp(my @lines = <$git>);
+    close($git);
+    return undef if @lines < 2;
+    s/\r$// for @lines;
+    my ($common, $top, $commit) = @lines;
+    (my $id = $common) =~ s/[^A-Za-z0-9._-]+/-/g;
+    my $name = basename($common) eq '.git' ? basename(dirname($common)) : basename($common);
+    return { id => substr($id, -150), name => $name, top => $top,
+        commit => ($commit // '') =~ /^([0-9a-f]{7})/ ? $1 : '-' };
 }
 
 # --- the line
@@ -116,15 +160,17 @@ sub locked {
 }
 
 # The tickets in use, first one first, as [number, text]. Removes those whose command ended without
-# doing so. $1 is the caller's own number, whose lock it holds itself. Call it from locked().
+# doing so. $1 is the caller's own number, whose lock it holds itself; $2 the folder, when it is another
+# line than the one of the commands. Call it from locked().
 sub tickets {
-    my ($own) = @_;
-    opendir(my $folder, $state) or die "build-queue: $state: $!\n";
+    my ($own, $line) = @_;
+    $line //= $state;
+    opendir(my $folder, $line) or die "build-queue: $line: $!\n";
     my @numbers = sort { $a <=> $b } map { /^(\d+)\.ticket$/ ? $1 : () } readdir($folder);
     closedir($folder);
     my @tickets;
     for my $number (@numbers) {
-        my $path = "$state/$number.ticket";
+        my $path = "$line/$number.ticket";
         if (!defined $own || $number != $own) {
             open(my $ticket, '+<', $path) or next;
             if (flock($ticket, LOCK_EX | LOCK_NB)) {
@@ -138,7 +184,51 @@ sub tickets {
     return @tickets;
 }
 
-sub described { my ($ticket) = @_; (my $text = $ticket->[1]) =~ s/\s+$//; return $text || 'a command' }
+# Takes the next number of the folder $1 with the text $2: (number, open file, which holds the lock).
+# Call it from locked().
+sub take_ticket {
+    my ($line, $text) = @_;
+    my @before = tickets(undef, $line);
+    my $next = @before ? $before[-1][0] + 1 : 1;
+    sysopen(my $ticket, "$line/$next.ticket", O_RDWR | O_CREAT | O_TRUNC, 0600)
+        or die "build-queue: $line/$next.ticket: $!\n";
+    flock($ticket, LOCK_EX | LOCK_NB) or die "build-queue: $line/$next.ticket: $!\n";
+    write_text($ticket, "$text\n");
+    return ($next, $ticket);
+}
+
+sub write_text {
+    my ($file, $text) = @_;
+    sysseek($file, 0, 0);
+    truncate($file, 0);
+    syswrite($file, $text);
+}
+
+# A ticket ends with its state: [runs], [waits], or [merges] for one that waits and has a merge turn.
+# One of a plugin before 1.14.0 has none: it runs when fewer than <places> have a lower number.
+sub state_of { return $_[0][1] =~ /\[(runs|waits|merges)\]\s*$/ ? $1 : '' }
+
+sub described {
+    my ($ticket) = @_;
+    (my $text = $ticket->[1]) =~ s/(?:\s*\[(?:runs|waits|merges)\])?\s+$//;
+    return ($text || 'a command') . (state_of($ticket) eq 'merges' ? ', has the merge turn' : '');
+}
+
+# The tickets of @$1 in the order in which they run: what runs, then the merge turns, then the others.
+sub in_order {
+    my ($tickets, $places) = @_;
+    my $older = grep { !state_of($_) } @$tickets;
+    my $index = 0;
+    my %rank;
+    for my $ticket (@$tickets) {
+        my $is = state_of($ticket) || ($index < $places ? 'runs' : 'waits');
+        # An older plugin's command knows numbers only, so nothing passes it.
+        $rank{ $ticket->[0] } = $is eq 'runs' ? 0 : $is eq 'merges' && !$older ? 1 : 2;
+        $index++;
+    }
+    return map { [$_, $rank{ $_->[0] } == 0] }
+        sort { $rank{ $a->[0] } <=> $rank{ $b->[0] } || $a->[0] <=> $b->[0] } @$tickets;
+}
 
 sub status {
     my $places = places();
@@ -146,11 +236,195 @@ sub status {
         print "build-queue is off on this computer: every command runs at once (build-queue --on turns it on)\n";
     }
     else { print "build-queue is on: places=$places ($config)\n" }
-    my @tickets = -d $state ? locked(\&tickets) : ();
-    for my $i (0 .. $#tickets) {
-        print $i < ($places // 0) ? 'runs:  ' : 'waits: ', described($tickets[$i]), "\n";
-    }
+    my (@tickets, @turns);
+    locked(sub { @tickets = in_order([tickets()], $places // 0); @turns = turns() }) if -d $state;
+    for (@tickets) { print $_->[1] ? 'runs:  ' : 'waits: ', described($_->[0]), "\n" }
     print "nothing runs or waits\n" if defined $places && !@tickets;
+    for my $turn (@turns) {
+        my ($name, $holder, @waiting) = @$turn;
+        print "merge turn of $name: ", $holder ? $holder->{text} : 'free', "\n";
+        print "  waits: ", described($_), "\n" for @waiting;
+    }
+}
+
+# --- the merge turn
+
+# Who holds the turn of the repository with the id $1, or undef. Ends a turn that nobody used for too
+# long. Call it from locked().
+sub holder {
+    my ($id) = @_;
+    my $path = "$state/turns/$id.holder";
+    open(my $file, '+<', $path) or return undef;
+    my ($top, $text, $since, $waited, $name) = split /\n/, read_file($path) // '';
+    my $holder = { path => $path, top => $top // '', text => $text // '', since => $since || 0,
+        waited => $waited || 0, name => $name // '' };
+    my $used = (stat($file))[9] // 0;
+    # A command of that worktree waits or runs while this lock cannot be had.
+    return $holder if !flock($file, LOCK_EX | LOCK_NB) || time - $used < $lease;
+    close($file);
+    end_turn($holder, 'expired', $used);
+    return undef;
+}
+
+sub end_turn {
+    my ($holder, $how, $end) = @_;
+    unlink($holder->{path});
+    note('turn', $holder->{since}, $holder->{name}, $holder->{top}, $holder->{waited},
+        $end - $holder->{since}, $how, '-', 'merge turn');
+}
+
+# The turns that are held or waited for, as [name, holder, tickets...]. Call it from locked().
+sub turns {
+    opendir(my $folder, "$state/turns") or return ();
+    my %ids = map { /^(.+?)(?:\.holder|\.line)$/ ? ($1 => 1) : () } readdir($folder);
+    closedir($folder);
+    my @turns;
+    for my $id (sort keys %ids) {
+        my $holder  = holder($id);
+        my @waiting = -d "$state/turns/$id.line" ? tickets(undef, "$state/turns/$id.line") : ();
+        next unless $holder || @waiting;
+        push @turns, [$holder ? $holder->{name} : (described($waiting[0]) =~ /^(\S+)/)[0], $holder, @waiting];
+    }
+    return @turns;
+}
+
+sub merge_turn {
+    my $repository = repository();
+    if (!$repository) { print STDERR "build-queue: not in a git repository\n"; exit 2 }
+    my ($dir, $text) = record_of($repository->{top});
+    my $name = $repository->{name};
+    my $free = 'merge without it, and leave --merge-done out';
+    if (!has_merge_turn($text)) { print "no merge turn: $name did not opt in; $free\n"; return }
+
+    my $line  = "$state/turns/$repository->{id}.line";
+    my $where = basename($repository->{top});
+    my $asked = time;
+    my ($number, $ticket, $said, $result) = (undef, undef, '');
+    until ($result) {
+        if (!defined places()) { $result = "no merge turn: build-queue is off on this computer; $free"; last }
+        my @ahead;
+        locked(sub {
+            make_path($line, { mode => 0700 });
+            ($number, $ticket) = take_ticket($line, "$name in $where (process $$" . strftime(', since %H:%M)', localtime))
+                unless defined $number;
+            my $holder = holder($repository->{id});
+            if ($holder && $holder->{top} eq $repository->{top}) {
+                utime(undef, undef, $holder->{path});
+                $result = "you still have the merge turn of $name";
+            }
+            elsif (!$holder && !(@ahead = grep { $_->[0] < $number } tickets($number, $line))) {
+                my $path = "$state/turns/$repository->{id}.holder";
+                sysopen(my $file, $path, O_WRONLY | O_CREAT | O_TRUNC, 0600) or die "build-queue: $path: $!\n";
+                write_text($file, join("\n", $repository->{top}, $where . strftime(', since %H:%M', localtime),
+                    time, time - $asked, $name) . "\n");
+                close($file) or die "build-queue: $path: $!\n";
+                $result = "you have the merge turn of $name now";
+            }
+            unlink("$line/$number.ticket") if $result;
+            unshift @ahead, [0, $holder->{text}] if $holder;
+        });
+        last if $result;
+        my $for = join '', map { "\n  " . described($_) } @ahead;
+        if ($for ne $said) {
+            print STDERR "build-queue: waits for the merge turn of $name. Ahead of it:$for\n";
+            $said = $for;
+        }
+        select(undef, undef, undef, 1);
+    }
+    unlink("$line/$number.ticket") if defined $number;
+    print "$result\n";
+    printf "Bring the branch up to date with %s, run the full tests, merge, then run `build-queue --merge-done`, "
+        . "also when a test fails. The turn ends by itself after %d minutes without a build-queue command.\n",
+        target($text), $lease / 60 if $result =~ /now$/;
+}
+
+sub merge_done {
+    my $repository = repository();
+    if (!$repository) { print STDERR "build-queue: not in a git repository\n"; exit 2 }
+    my $had = -d $state && (locked(sub {
+        my $holder = holder($repository->{id});
+        return 0 unless $holder && $holder->{top} eq $repository->{top};
+        end_turn($holder, 'done', time);
+        return 1;
+    }))[0];
+    print $had ? "the merge turn of $repository->{name} is free\n"
+        : "this worktree does not have the merge turn of $repository->{name}\n";
+}
+
+# A shared lock on the turn that the worktree $1 holds, which keeps it; undef when it holds none.
+# Call it from locked().
+sub keep_turn {
+    my ($repository) = @_;
+    return undef unless $repository;
+    my $holder = holder($repository->{id});
+    return undef unless $holder && $holder->{top} eq $repository->{top};
+    open(my $file, '<', $holder->{path}) or return undef;
+    return flock($file, LOCK_SH | LOCK_NB) ? $file : undef;
+}
+
+# --- how long it took
+
+# Adds a line to the history: kind (run, turn), when it was asked for, repository, worktree, seconds
+# waited, seconds taken, result, commit, command. It stays on this computer. Call it from locked().
+sub note {
+    my @fields = @_;
+    for (@fields) { $_ //= '-'; s/\s+/ /g }
+    if ((-s $history // 0) > 1_000_000) {
+        my @lines = split /^/, read_file($history) // '';
+        if (open(my $out, '>', $history)) { print $out @lines[@lines / 2 .. $#lines]; close($out) }
+    }
+    sysopen(my $out, $history, O_WRONLY | O_CREAT | O_APPEND, 0600) or return;
+    syswrite($out, join("\t", @fields) . "\n");
+    close($out);
+}
+
+sub median { my @sorted = sort { $a <=> $b } @_; return $sorted[$#sorted / 2] // 0 }
+
+sub duration {
+    my ($seconds) = @_;
+    return "${seconds}s" if $seconds < 60;
+    return int($seconds / 60 + 0.5) . 'm' if $seconds < 3570;
+    my $minutes = int($seconds / 60 + 0.5);
+    return sprintf('%dh%02dm', $minutes / 60, $minutes % 60);
+}
+
+sub report {
+    my $days = shift // 7;
+    if ($days !~ /^[1-9]\d*$/) { print STDERR "build-queue: days is a number from 1\n"; exit 2 }
+    my $from = time - $days * 86400;
+    my (%runs, %turns, %passed);
+    for (split /\n/, read_file($history) // '') {
+        my ($kind, $asked, $name, $top, $waited, $took, $result, $commit, $command) = split /\t/;
+        next unless defined $command;
+        my $again = 0;
+        if ($kind eq 'run') {
+            $again = $passed{"$name\t$top\t$command"} // 0;
+            $passed{"$name\t$top\t$command"} = 1 if $result eq '0';
+        }
+        next if $asked < $from;
+        my $group = $kind eq 'run' ? ($runs{"$name\t$command"} //= {}) : ($turns{$name} //= {});
+        push @{ $group->{waited} }, $waited;
+        push @{ $group->{took} },   $took;
+        $group->{total}  += $took;
+        $group->{again}  += $again;
+        $group->{failed} += $kind eq 'run' ? $result ne '0' : $result eq 'expired';
+    }
+    if (!%runs && !%turns) { print "nothing ran through build-queue in the last $days days\n"; return }
+    print "Last $days days. Times are medians; `again` counts runs after the same command had passed in that worktree.\n";
+    my $format = "%5s %6s %5s %7s %7s %7s  %s\n";
+    printf $format, qw(runs failed again waited ran total command) if %runs;
+    for (sort { $runs{$b}{total} <=> $runs{$a}{total} || $a cmp $b } keys %runs) {
+        my ($group, $name, $command) = ($runs{$_}, split /\t/);
+        printf $format, scalar @{ $group->{took} }, $group->{failed}, $group->{again},
+            (map { duration($_) } median(@{ $group->{waited} }), median(@{ $group->{took} }), $group->{total}),
+            "$name: $command";
+    }
+    for my $name (sort keys %turns) {
+        my $group = $turns{$name};
+        printf "merge turns of %s: %d, waited %s, held %s, %d ended by themselves\n", $name,
+            scalar @{ $group->{took} }, duration(median(@{ $group->{waited} })),
+            duration(median(@{ $group->{took} })), $group->{failed};
+    }
 }
 
 # --- running a command
@@ -177,23 +451,27 @@ sub run {
         };
     }
     my $me = "`$name` in " . basename(getcwd() // '?') . ' (process ' . $$ . strftime(', since %H:%M)', localtime);
-    locked(sub {
-        my @before = tickets();
-        my $next = @before ? $before[-1][0] + 1 : 1;
-        sysopen($ticket, "$state/$next.ticket", O_RDWR | O_CREAT | O_TRUNC, 0600)
-            or die "build-queue: $state/$next.ticket: $!\n";
-        flock($ticket, LOCK_EX | LOCK_NB) or die "build-queue: $state/$next.ticket: $!\n";
-        $number = $next;
-        syswrite($ticket, "$me\n");
-    });
+    my $repository = repository();
+    my $asked      = time;
+    my $turn;    # the open file that keeps this worktree's merge turn
+    locked(sub { ($number, $ticket) = take_ticket($state, "$me [waits]") });
 
     my $waited = 0;
     my $said   = '';
     while (1) {
-        my @ahead = grep { $_->[0] < $number } locked(sub { tickets($number) });
         # Turned off meanwhile: nobody waits any more.
-        my $places = places() // last;
-        last if @ahead < $places;
+        my $places = places();
+        my @ahead;
+        locked(sub {
+            $turn = keep_turn($repository);
+            write_text($ticket, $me . ($turn ? ' [merges]' : ' [waits]') . "\n");
+            for (in_order([tickets($number)], $places // 0)) {
+                last if $_->[0][0] == $number;
+                push @ahead, $_->[0];
+            }
+            write_text($ticket, "$me [runs]\n") if !defined $places || @ahead < $places;
+        });
+        last if !defined $places || @ahead < $places;
         my $for = join '', map { "\n  " . described($_) } @ahead;
         if ($for ne $said) {
             print STDERR "build-queue: $name waits, as $places may run at once on this computer. Ahead of it:$for\n";
@@ -203,6 +481,7 @@ sub run {
         $waited = 1;
     }
     print STDERR "build-queue: $name starts\n" if $waited;
+    my $started = time;
 
     # A signal between the fork and its result must not be lost, so it is handled only after.
     my $signals = POSIX::SigSet->new(POSIX::SIGINT(), POSIX::SIGTERM(), POSIX::SIGHUP());
@@ -222,7 +501,15 @@ sub run {
     until (waitpid($pid, 0) == $pid) { last unless $!{EINTR} }
     my $result = $?;
     $child = undef;
-    $leave->();
+    locked(sub {
+        note('run', $asked, $repository ? @$repository{qw(name top)} : (basename(getcwd() // '?'), '-'),
+            $started - $asked, time - $started, $result & 127 ? 128 + ($result & 127) : $result >> 8,
+            $repository ? $repository->{commit} : '-', $name);
+        # The time to use the turn again starts now.
+        $turn = keep_turn($repository);
+        utime(undef, undef, "$state/turns/$repository->{id}.holder") if $turn;
+        $leave->();
+    });
     if (my $signal = $result & 127) {
         $SIG{$_} = 'DEFAULT' for qw(INT TERM HUP);
         kill $signal, $$;
@@ -256,7 +543,8 @@ sub signal_tree {
 
 sub notice {
     exit 0 unless defined places();
-    my ($dir, @patterns) = heavy(getcwd() // '.') or exit 0;
+    my ($dir, $text) = record_of(getcwd() // '.') or exit 0;
+    my @patterns = heavy($text);
     my @heavy = map { "`$_`" } grep { !/^!/ } @patterns;
     my @quick = map { /^!(.*)/ ? "`$1`" : () } @patterns;
     print "**Heavy commands take turns on this computer.** Put `build-queue` in front of: ",
@@ -264,6 +552,10 @@ sub notice {
         ". Example: `build-queue $1`. It waits for its turn and says for what, so run it in the background. ",
         "`build-queue` alone says who runs and waits. Never stop another session's run.\n"
         if "@heavy" =~ /`([^`*]*)/;
+    print "**One worktree at a time merges here.** Before the full tests of a merge, run ",
+        "`build-queue --merge-turn` in the background: it ends when the turn is yours. Then merge in ",
+        target($text), ", test, merge, and run `build-queue --merge-done`, also when a test fails. ",
+        "`/personal-rules:mmp` does all this.\n" if has_merge_turn($text);
 }
 
 # The simple commands of a shell command line, roughly: enough to find a build in it. What is in quotes
@@ -292,28 +584,45 @@ sub matches {
     return $command =~ /^$regex(?:\s|$)/s;
 }
 
+# Whether the worktree around the folder $1 holds its repository's merge turn.
+sub has_turn {
+    my ($dir) = @_;
+    chdir($dir) or return 0;
+    my $repository = repository() or return 0;
+    return -d $state && (locked(sub {
+        my $holder = holder($repository->{id});
+        return $holder && $holder->{top} eq $repository->{top};
+    }))[0];
+}
+
 # Returns the exit code: 2 refuses the call, and the session reads why. An error of its own must never do that.
 sub guard {
     return 0 unless defined places();
     my $input = do { local $/; <STDIN> } // '';
     # The two texts are all that is needed, and JSON::PP is not in every perl.
-    my $text = qr/"((?:[^"\\]|\\.)*)"/s;
-    my ($command) = $input =~ /"tool_input"\s*:\s*\{.*?"command"\s*:\s*$text/s or return 0;
-    my ($cwd) = $input =~ /"cwd"\s*:\s*$text/;
+    my $string = qr/"((?:[^"\\]|\\.)*)"/s;
+    my ($command) = $input =~ /"tool_input"\s*:\s*\{.*?"command"\s*:\s*$string/s or return 0;
+    my ($cwd) = $input =~ /"cwd"\s*:\s*$string/;
     my %escapes = (n => "\n", t => "\t", r => "\r", b => "\b", f => "\f");
     for ($command, $cwd) {
         next unless defined;
         s/\\(?:u([0-9a-fA-F]{4})|(.))/defined $1 ? (hex $1 < 128 ? chr hex $1 : '?') : $escapes{$2} \/\/ $2/ges;
     }
-    my ($dir, @patterns) = heavy($cwd // getcwd() // '.') or return 0;
-    my @found;
+    my ($dir, $text) = record_of($cwd // getcwd() // '.') or return 0;
+    my @patterns = heavy($text);
+    my (@found, $merges);
     for my $simple (simple_commands($command)) {
+        $merges = 1 if matches($simple, 'gh pr merge');
         next if grep { /^!(.*)/ && matches($simple, $1) } @patterns;
         next unless grep { !/^!/ && matches($simple, $_) } @patterns;
         push @found, 'build-queue ' . (length $simple > 80 ? substr($simple, 0, 77) . '...' : $simple);
     }
-    return 0 unless @found;
     print STDERR "Heavy commands take turns on this computer. Put build-queue in front, and run it in the ",
-        "background, as it may wait:\n", map { "  $_\n" } @found;
-    return 2;
+        "background, as it may wait:\n", map { "  $_\n" } @found if @found;
+    $merges = 0 if !has_merge_turn($text) || $command =~ /\bMERGE_TURN=none\b/ || has_turn($dir);
+    print STDERR "One worktree at a time merges in this repository, and this one does not have the merge turn. ",
+        "Run `build-queue --merge-turn` in the background until it ends, bring the branch up to date with ",
+        target($text), ", run the full tests, and merge then. Only a change that no build or test reads, or a ",
+        "pull request into another branch, needs no turn: put MERGE_TURN=none in front of gh for it.\n" if $merges;
+    return @found || $merges ? 2 : 0;
 }

@@ -70,8 +70,9 @@ request: `ci:windows`, `ci:macos`, `ci:<component>` for one in `skip-after-queue
 
 `wait-pr.sh <n>` in the background (its exit codes: the `mmp` skill, step 4b).
 
-- **Passed:** `gh pr merge <n> --merge`, and confirm that it is `MERGED`. For each entry removed in
-  step 3, look in that system's log (`gh run view <run> --log --job <job>`) for the tests that it names. One
+- **Passed:** `gh pr merge <n> --merge` (with `merge-turn: true` in the record,
+  `MERGE_TURN=none gh pr merge <n> --merge`: the turn is for the integration branch), and confirm
+  that it is `MERGED`. For each entry removed in step 3, look in that system's log (`gh run view <run> --log --job <job>`) for the tests that it names. One
   that did not run, or was skipped, is still untested: put its entry back with step 5, never on the
   `promote/` branch before the merge.
 - **Failed:** read `gh run view <run> --log-failed`. A flaky test: `gh run rerun <run> --failed`, once,

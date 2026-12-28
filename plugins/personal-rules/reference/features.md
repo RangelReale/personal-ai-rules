@@ -31,6 +31,7 @@ build-queue:          # heavy commands, which take turns on a computer that opte
   - task test
   - cmake --build
   - '!cmake --build*--target*'   # not this one
+merge-turn: true      # one worktree at a time tests and merges, on such a computer ("The merge turn")
 components:           # other parts, each in its own folder, built on the main code
   - name: android
     language: android # android | ios | other
@@ -115,7 +116,30 @@ ends, however it ends. Stopping `build-queue` stops the command and what it star
 it frees the place, but what it started may run on. What a command leaves in the background, such as a
 Gradle daemon, holds no place. It needs perl, which macOS, Git for Windows and most Linux systems have.
 
+`build-queue --report [days]` says, for each command, how often it ran and failed, how often it ran again
+after it had passed in the same worktree, and how long it waited and took. The history is
+`~/.local/state/personal-rules/build-queue/history.tsv`, on this computer only.
+
 Not an item of `check`: report it as not opted in, without a mark, only when the repository has a build.
+
+### The merge turn
+
+When local tests are the only ones before a merge, each merge makes the tests of the sessions that are
+about to merge worthless: they bring their branches up to date and test again. With `merge-turn: true` in
+the record, on a computer with the build queue on, one worktree at a time does that:
+
+- `build-queue --merge-turn` waits until the turn of this repository is this worktree's. Each repository
+  has its own. Asked again, it says that the turn is still there, and keeps it.
+- The heavy commands of that worktree go before all others that wait for a place. What runs, runs on.
+- `build-queue --merge-done` gives the turn back, after the merge or when a test fails. A turn also ends by
+  itself after 20 minutes in which no `build-queue` command waited or ran in that worktree.
+- The hook refuses `gh pr merge` in a worktree without the turn. `MERGE_TURN=none gh pr merge` is for a
+  change that no build or test reads, and for a pull request into another branch.
+
+Two computers do not see each other's turn, so `/personal-rules:mmp` looks once more, right before the
+merge, whether the target branch moved. It is for stage `early` and for a repository with an
+`integration-branch`. Where CI tests before the merge, use the merge queue: waiting for CI is no
+`build-queue` command, so the turn would end meanwhile.
 
 ## Base items (every repository, every stage)
 

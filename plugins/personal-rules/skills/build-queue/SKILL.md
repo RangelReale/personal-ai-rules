@@ -1,7 +1,7 @@
 ---
 name: build-queue
-description: Make the heavy commands of this computer (builds, test suites, packages) take turns, so that sessions in several worktrees and repositories do not run them all at once - opts the computer or the current repository in or out, and sets how many may run at once. Without an argument, says who runs and who waits. Use when the user asks for a build queue, says that too many builds run at the same time or that the computer cannot handle them, or asks what the queue is doing.
-argument-hint: "[on [places] | off | repository]"
+description: Make the heavy commands of this computer (builds, test suites, packages) take turns, so that sessions in several worktrees and repositories do not run them all at once - opts the computer or the current repository in or out, and sets how many may run at once. Also lets one worktree at a time test and merge (the merge turn), and reports how long commands waited and ran, and what ran again. Without an argument, says who runs and who waits. Use when the user asks for a build queue or a merge turn, says that too many builds run at the same time, that the computer cannot handle them, or that sessions test again after each other's merges, or asks what the queue is doing or how long it takes.
+argument-hint: "[on [places] | off | repository | merge-turn [on | off] | report [days]]"
 ---
 
 # Heavy commands take turns
@@ -23,5 +23,11 @@ the computer, and the repository. `build-queue` is on the PATH of every session 
   change"): what builds everything, runs the whole test suite, or makes a package, also when it is called
   without the Taskfile. Leave out what takes seconds, with a `!` line where a listed command would cover
   it. Show the list and ask before writing it.
+- **`merge-turn on` or `off`:** set `merge-turn` in `.github/personal-rules.yml`, in a change that lands by
+  the repository's stage. Only for stage `early` or a repository with an `integration-branch`, where the
+  local tests are the only ones before the merge; for another one propose `/personal-rules:merge-queue`,
+  which tests on GitHub. It needs the computer's opt-in too.
+- **`report [days]`:** `build-queue --report [days]` (7). Say what stands out: the commands with the most
+  total time, many runs `again`, long waits. A run `again` is not always a waste: the code may have changed.
 
 A session reads the hooks at its start: one that was open before the plugin had the queue does not take part.

@@ -85,6 +85,29 @@ name and `git commit --no-edit`; otherwise `git merge --abort`, report the files
 
 ## 3. Check
 
+**One worktree at a time merges** when the record has `merge-turn: true` and this step's tests are the
+only ones (stage `early`, or an `integration-branch`): otherwise a merge of another session makes these
+tests worthless. How it works: [reference/features.md](../../reference/features.md), "The merge turn".
+Not for a change that no build or test reads: it needs no turn, and merges with
+`MERGE_TURN=none gh pr merge ...`. For any other:
+
+1. **First, without the turn:** compile what the change touches, on each platform that it touches and
+   this system can build, and run the tests of the changed code. A mistake found here blocks nobody.
+2. `build-queue --merge-turn`, in the background: it ends when the turn is this worktree's. When it
+   says `no merge turn`, skip the rest of this list.
+3. Bring the branch up to date as in 2b, with the target branch. Note its commit
+   (`git rev-parse origin/<target>`).
+4. Run the checks below, each heavy one through `build-queue`: they pass what else waits.
+5. **A failure, a conflict that you cannot resolve, or a question to the user:** run
+   `build-queue --merge-done` at once. Fix it without the turn, then start at 1 again.
+6. **Right before the merge** in step 4: `build-queue --merge-turn` again. If it does not say `still`,
+   the turn had ended: go on from 3 when it is yours. Then `git fetch origin`. If the target branch
+   moved since 3 (a merge without a turn, or from another computer), look at
+   `git diff --name-only <noted commit> origin/<target>`. Merge when those files cannot affect this
+   change: documents, or a component that neither uses it nor is used by it. Else go on from 3.
+7. After the merge, and whenever the run stops: `build-queue --merge-done`, in the worktree's folder and
+   before it is removed.
+
 Run the repository's checks before anything leaves the machine: `task check` if the Taskfile has
 it, else the commands in `CLAUDE.md`, else the language skill's "Check a change". **A change that no
 build or test reads** (prose, docs, a skill) may leave the build to CI; say so in the report, except
@@ -180,5 +203,5 @@ finished CI run on master failed (`gh run list --workflow ci.yml --branch master
 
 ## When the run stops early
 
-Say which step stopped, what the command printed, and what state it left: an open pull request
+Give the merge turn back (`build-queue --merge-done`) if this worktree has it. Say which step stopped, what the command printed, and what state it left: an open pull request
 stays open, an unmerged worktree stays where it is (with `after`, its work committed on the branch).
