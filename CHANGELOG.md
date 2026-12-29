@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.15.0] - 2026-12-29
+
+### Added
+
+- The session that is next in line for the merge turn can test on top of the work that merges before it, and then
+  merges without testing again. `build-queue --merge-ahead` names the commit once the tests of that work run, and
+  `build-queue --merge-tested` says whether what would merge is what passed. `/personal-rules:mmp` does both. A hook
+  refuses to push the other session's work before it merged.
+- `build-queue --report` says how many merges needed no second run.
+
 ## [1.14.0] - 2026-12-28
 
 ### Added
