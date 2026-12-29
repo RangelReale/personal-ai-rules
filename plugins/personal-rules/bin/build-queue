@@ -51,6 +51,8 @@ use File::Basename qw(basename dirname);
 use File::Path qw(make_path);
 use Cwd qw(getcwd);
 use POSIX qw(strftime);
+# Times of files in fractions of a second. A perl without it has whole seconds.
+my $lstat = eval { require Time::HiRes; Time::HiRes->can('lstat') } || sub { lstat($_[0]) };
 
 my $home   = $ENV{HOME} // '';
 my $config = ($ENV{XDG_CONFIG_HOME} || "$home/.config") . '/personal-rules/build-queue';
@@ -210,7 +212,7 @@ sub snapshot {
     my ($top) = @_;
     my $files = git($top, 'ls-files', '-z') // return undef;
     # An edit that is undone before the run ends leaves the tree as it was, but not the file.
-    my $seen = join ' ', map { my @is = lstat("$top/$_"); -d _ ? () : join ':', @is[1, 2, 7, 9] if @is }
+    my $seen = join ' ', map { my @is = $lstat->("$top/$_"); @is && ($is[2] & 0170000) != 0040000 ? join(':', @is[1, 2, 7, 9]) : () }
         split /\0/, $files;
     my ($commit, $tree) = split /\n/, git($top, 'rev-parse', 'HEAD', 'HEAD^{tree}') // return undef;
     my $changes = git($top, '--no-optional-locks', 'status', '--porcelain', '--untracked-files=normal',
@@ -342,9 +344,9 @@ sub holder {
     return undef;
 }
 
-# Notes in the file of the turn of $1, when this worktree holds it: `ready`, the commit that is being
-# tested and merges next, and `ahead`, when
-# the tests were asked for that passed on top of another worktree's work. Call it from locked().
+# Notes in the file of the turn of $1, when this worktree holds it. `ready`: the commit that is being
+# tested and merges next. `ahead`: `yes` when the tests on top of another worktree's work were enough,
+# `no` when it had to test in its turn. Call it from locked().
 sub note_in_turn {
     my ($repository, %fields) = @_;
     my $holder = holder($repository->{id});
@@ -441,9 +443,7 @@ sub merge_done {
     my $had = -d $state && (locked(sub {
         my $holder = holder($repository->{id});
         return 0 unless $holder && $holder->{top} eq $repository->{top};
-        # Tested before the turn: no second run was needed.
-        my $ahead = $holder->{ahead} ne '-' && $holder->{ahead} <= $holder->{since};
-        end_turn($holder, $ahead ? 'ahead' : 'done', time);
+        end_turn($holder, $holder->{ahead} eq 'yes' ? 'ahead' : 'done', time);
         return 1;
     }))[0];
     my ($dir, $text) = record_of($repository->{top});
@@ -548,20 +548,17 @@ sub merge_ahead {
     }
 }
 
-# The full tests of the tree $2 in the worktree $1, by their last result: (passed, failed,
-# when the last one of those that passed was asked for).
+# The full tests of the tree $2 in the worktree $1, by their last result: (passed, failed).
 sub tests_of {
     my ($top, $tree) = @_;
     $top =~ s/\s+/ /g;
-    my (%last, %asked);
+    my %last;
     for (split /\n/, read_file($history) // '') {
-        my ($kind, $asked, $in, $result, $command, $tested) = (split /\t/)[0, 1, 3, 6, 8, 9];
+        my ($kind, $in, $result, $command, $tested) = (split /\t/)[0, 3, 6, 8, 9];
         next unless $kind eq 'run' && ($tested // '') eq $tree && $in eq $top;
-        ($last{$command}, $asked{$command}) = ($result, $asked);
+        $last{$command} = $result;
     }
-    my @passed = grep { $last{$_} eq '0' } sort keys %last;
-    my ($latest) = sort { $b <=> $a } map { $asked{$_} } @passed;
-    return (\@passed, [grep { $last{$_} ne '0' } sort keys %last], $latest);
+    return ([grep { $last{$_} eq '0' } sort keys %last], [grep { $last{$_} ne '0' } sort keys %last]);
 }
 
 # Whether a command of this worktree waits or runs: each holds a shared lock on this file until it has
@@ -579,7 +576,7 @@ sub merge_tested {
     my $top = $repository->{top};
     my $said = 0;
     while (1) {
-        if (!(locked(sub { note_in_turn($repository, ahead => '-') }))[0]) {
+        if (!(locked(sub { note_in_turn($repository) }))[0]) {
             print "this worktree does not have the merge turn of $repository->{name}\n";
             return 1;
         }
@@ -594,17 +591,17 @@ sub merge_tested {
             ? "$borrowed->{commit} of $borrowed->{where} is in this branch, and it did not merge into $ref"
             : !up_to_date($top, $commit, $ref) ? "merged with $ref, this branch has other files than now" : undef;
         if (defined $why) {
-            locked(sub { note_in_turn($repository, ready => '-') });
+            locked(sub { note_in_turn($repository, ready => '-', ahead => 'no') });
             print "test again: $why. ", $borrowed ? go_back($repository, $borrowed, $ref) . ' ' : '',
                 "Then `git merge --no-edit $ref`, and run the full tests. Stop those that still run.\n";
             return 1;
         }
         # In this order: a run writes its result before it stops being one.
         my $runs = runs_here($repository);
-        my ($passed, $failed, $asked) = tests_of($top, $tree);
+        my ($passed, $failed) = tests_of($top, $tree);
         my $list = sub { join '', map { "\n  $_" } @_ };
         if (@$failed) {
-            locked(sub { note_in_turn($repository, ready => '-') });
+            locked(sub { note_in_turn($repository, ready => '-', ahead => 'no') });
             print "failed on this tree:", $list->(@$failed), "\nDo not merge. A run that was only stopped can run again.\n";
             return 1;
         }
@@ -616,10 +613,14 @@ sub merge_tested {
             next;
         }
         if (!@$passed) {
+            locked(sub { note_in_turn($repository, ahead => 'no') });
             print "not tested: this tree is the one that merges, but no full test passed on it. Run them now.\n";
             return 1;
         }
-        locked(sub { note_in_turn($repository, ready => $commit, ahead => $borrowed ? $asked : '-') });
+        locked(sub {
+            my $holder = holder($repository->{id});
+            note_in_turn($repository, ready => $commit, $borrowed && $holder && $holder->{ahead} ne 'no' ? (ahead => 'yes') : ());
+        });
         print "tested: merging into $ref gives the tree $tree, on which these passed:", $list->(@$passed), "\n",
             "Merge now when that is all of the full tests. Else run the others first.\n";
         return 0;
