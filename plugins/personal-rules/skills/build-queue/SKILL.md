@@ -26,8 +26,11 @@ the computer, and the repository. `build-queue` is on the PATH of every session 
 - **`merge-turn on` or `off`:** set `merge-turn` in `.github/personal-rules.yml`, in a change that lands by
   the repository's stage. Only for stage `early` or a repository with an `integration-branch`, where the
   local tests are the only ones before the merge; for another one propose `/personal-rules:merge-queue`,
-  which tests on GitHub. It needs the computer's opt-in too.
+  which tests on GitHub. It needs the computer's opt-in too. The first in line for the turn can test on top
+  of the work that merges before it (`build-queue --merge-ahead`, `--merge-tested`): `/personal-rules:mmp`
+  does that by itself.
 - **`report [days]`:** `build-queue --report [days]` (7). Say what stands out: the commands with the most
   total time, many runs `again`, long waits. A run `again` is not always a waste: the code may have changed.
+  For merge turns it also says how many needed no second run, because the tests ran ahead of the turn.
 
 A session reads the hooks at its start: one that was open before the plugin had the queue does not take part.
