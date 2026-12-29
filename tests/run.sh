@@ -1028,6 +1028,181 @@ expect "report: counts runs, failures and repeats" \
 expect "report: the merge turns" "$("$BQ" --report 1 | tail -1 | cut -d, -f1)" "merge turns of main: 1"
 "$BQ" --report x 2> /dev/null
 expect "report: days that are no number" "$?" 2
+# Testing ahead of the turn: `one` merges first, `two` is first in line, `three` behind it. `./task` stands for
+# the full tests: it runs $TASK. `lands` merges a branch into next on the server, as `gh pr merge` does.
+# Each scenario has a folder and a queue of its own, so all run at the same time: most of it is waiting.
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
+queue_in() { local w=$1; shift; (cd "$ahead/$w" && "$BQ" "$@"); }
+tests_in() { TASK=${2:-true} queue_in "$1" ./task test > /dev/null 2>&1; }
+commits() { echo "$3" > "$ahead/$1/$2" && git -C "$ahead/$1" add "$2" && git -C "$ahead/$1" commit -qm "$2 in $1"; }
+head_of() { git -C "$ahead/$1" rev-parse HEAD; }
+lands() {
+  git -C "$ahead/server" fetch -q "$ahead/main" "$1" && git -C "$ahead/server" merge -q --no-ff -m "merge $1" FETCH_HEAD
+}
+# 1 when the hook refuses the command $2 in the worktree $1 because of unmerged work of another session, else 0.
+leaves() { jq -n --arg c "$2" --arg d "$ahead/$1" '{cwd: $d, tool_input: {command: $c}}' | "$BQ" --guard 2>&1 | grep -c 'Do not push or merge it'; }
+# A new repository in which `one` has the turn and is ready, and `two` waits for it, with its commit on top.
+builds_ahead() {
+  mkdir -p "$ahead/server/.github"
+  git init -q -b next "$ahead/server"
+  printf 'build-queue:\n  - ./task test\nintegration-branch: next\nmerge-turn: true\n' > "$ahead/server/.github/personal-rules.yml"
+  # shellcheck disable=SC2016 # for the inner shell
+  printf '#!/bin/sh\neval "$TASK"\n' > "$ahead/server/task"; chmod +x "$ahead/server/task"
+  git -C "$ahead/server" add .github task; git -C "$ahead/server" commit -qm base
+  git clone -q "$ahead/server" "$ahead/main"
+  for w in one two three; do
+    git -C "$ahead/main" worktree add -q -b "$w" "$ahead/$w" origin/next; commits "$w" "$w.txt" "$w"
+  done
+  own=$(head_of two)
+  queue_in one --merge-turn > /dev/null
+  (cd "$ahead/two" && exec "$BQ" --merge-turn > "$ahead/two.out" 2> "$ahead/two.err") & turn=$!
+  said "$ahead/two.err" "Ahead of it"
+  (cd "$ahead/two" && exec "$BQ" --merge-ahead > "$ahead/offer" 2> "$ahead/offer.err") & offer=$!
+  said "$ahead/offer.err" "waits until"
+  [ "${1:-}" = waits ] && return
+  tests_in one; wait "$offer"
+  git -C "$ahead/two" merge -q --no-edit "$(head_of one)"
+}
+
+ahead_offer() {
+  builds_ahead waits
+  queue_in one true; TASK=true queue_in one ./task other; sleep 1.5
+  expect "ahead: nothing before the full tests" "$(cat "$ahead/offer")" ""
+  commits server moved.txt moved; git -C "$ahead/one" fetch -q origin
+  tests_in one; sleep 1.5
+  expect "ahead: nothing while the integration branch is not merged in" "$(cat "$ahead/offer")" ""
+  git -C "$ahead/one" merge -q --no-edit origin/next
+  echo change >> "$ahead/one/one.txt"; tests_in one; sleep 1.5
+  expect "ahead: nothing on an uncommitted change" "$(cat "$ahead/offer")" ""
+  git -C "$ahead/one" checkout -q one.txt
+  (cd "$ahead/three" && exec "$BQ" --merge-turn > /dev/null 2> "$ahead/three.err") & third=$!
+  said "$ahead/three.err" "Ahead of it"
+  (cd "$ahead/three" && exec "$BQ" --merge-ahead > "$ahead/offer3" 2> /dev/null) & offer3=$!
+  (tests_in one "echo +one >> '$ahead/log'; sleep 4") & k=$!
+  said "$ahead/log" +one; said "$ahead/offer" worktree
+  expect "ahead: the first in line hears of the commit while its tests run" \
+    "$(head -1 "$ahead/offer") $(grep -c -e '^worktree: .*/one$' -e '^branch: one$' "$ahead/offer") $("$BQ" | grep -c '^runs: ')" "test ahead on $(head_of one) 2 1"
+  sleep 1.5
+  expect "ahead: the second in line does not" "$(cat "$ahead/offer3")" ""
+  wait "$k"; kill "$third" "$offer3" "$turn"; wait "$third" "$offer3" "$turn" 2> /dev/null
+  expect "ahead: only for one that waits" "$(cd "$ahead/three" && "$BQ" --merge-ahead 2> /dev/null | cut -d: -f1)" \
+    "this worktree does not wait for the merge turn of main"
+}
+
+ahead_failed_run() {
+  builds_ahead waits
+  tests_in one false; sleep 1.5
+  expect "ahead: nothing after a failed run" "$(cat "$ahead/offer")" ""
+  kill "$offer"; wait "$offer" 2> /dev/null
+  tests_in one; commits one more.txt more
+  (cd "$ahead/two" && exec "$BQ" --merge-ahead > "$ahead/offer" 2> /dev/null) & offer=$!
+  sleep 1.5
+  expect "ahead: nor when the holder has another commit than its tests" "$(cat "$ahead/offer")" ""
+  queue_in one --merge-done > /dev/null; wait "$turn" "$offer"
+  expect "ahead: it ends when the turn comes" "$(cut -d: -f1 "$ahead/offer")" "nothing to test ahead"
+}
+
+# The same tree: merged without another run.
+ahead_same_tree() {
+  builds_ahead
+  tests_in two
+  expect "ahead: without the turn it says nothing of merging" "$(queue_in two --merge-tested) $?" "this worktree does not have the merge turn of main 1"
+  expect "ahead: a push of the other's work is refused" \
+    "$(leaves two 'git push -u origin two') $(leaves main "git -C '$ahead/two' push") $(leaves two 'MERGE_TURN=none gh pr merge 5') $(leaves one 'git push origin one') $(leaves two 'git status')" "1 1 1 0 0"
+  lands one; queue_in one --merge-done > /dev/null; wait "$turn"
+  expect "ahead: the turn names the next step" "$(grep -c -e '--merge-tested' "$ahead/two.out")" 1
+  out=$(queue_in two --merge-tested); code=$?
+  expect "ahead: the same tree needs no second run" "$code $(echo "$out" | cut -d: -f1 | sed -n 1p) $(echo "$out" | sed -n 2p)" "0 tested   ./task test"
+  expect "ahead: and may be pushed then" "$(leaves two 'git push -u origin two')" 0
+  lands two
+  expect "ahead: the tree that merged is the one that was tested" "$(git -C "$ahead/server" rev-parse 'HEAD^{tree}')" "$(git -C "$ahead/two" rev-parse 'HEAD^{tree}')"
+  queue_in two --merge-done > /dev/null
+  expect "report: merges without a second run" "$("$BQ" --report | tail -1 | sed 's/.*, //')" "1 needed no second run"
+}
+
+# Its tests still run when the turn comes: it waits for them, and they keep the turn.
+ahead_still_runs() {
+  builds_ahead
+  (tests_in two "echo +two >> '$ahead/log'; sleep 5") & k=$!
+  said "$ahead/log" +two; lands one; queue_in one --merge-done > /dev/null; wait "$turn"
+  sleep 1.5; held=$(BUILD_QUEUE_LEASE=0 "$BQ" | sed -n 's/^merge turn of main: \([a-z]*\).*/\1/p')
+  queue_in two --merge-tested > "$ahead/tested" 2> "$ahead/tested.err"; code=$?
+  expect "ahead: waits for tests that still run" "$code $(cut -d: -f1 "$ahead/tested" | head -1) $(grep -c 'Waits for its tests' "$ahead/tested.err") $held" "0 tested 1 two"
+  wait "$k"
+}
+
+# Another tree: something else merged too.
+ahead_other_tree() {
+  builds_ahead
+  tests_in two; commits two later.txt later; later=$(head_of two); tests_in two
+  lands one; commits server other.txt other; queue_in one --merge-done > /dev/null; wait "$turn"
+  out=$(queue_in two --merge-tested); code=$?
+  expect "ahead: another tree is tested again" "$code $(echo "$out" | cut -d: -f1)" "1 test again"
+  expect "ahead: and says how to go back" "$(echo "$out" | grep -c "git reset --keep $own\`, then \`git cherry-pick $later\`")" 1
+  git -C "$ahead/two" reset -q --keep "$own"; git -C "$ahead/two" merge -q --no-edit origin/next
+  expect "ahead: not tested until a run passed" "$(queue_in two --merge-tested | cut -d: -f1)" "not tested"
+  tests_in two false
+  expect "ahead: a failed run does not count" "$(queue_in two --merge-tested | sed -n '1p;2p' | joined_lines)" "failed on this tree:   ./task test"
+  tests_in two; queue_in two --merge-tested > /dev/null
+  expect "ahead: then it does" "$?" 0
+  queue_in two --merge-done > /dev/null
+  expect "report: a second run is not left out" "$("$BQ" --report | tail -1 | sed 's/.*, //')" "0 needed no second run"
+}
+
+# The holder fails and gives the turn back: the tree is the same, but its work did not merge.
+ahead_failed_holder() {
+  builds_ahead
+  tests_in two; queue_in one --merge-done > /dev/null; wait "$turn"
+  same=$(git -C "$ahead/two" merge-tree --write-tree HEAD origin/next)
+  expect "ahead: a holder that failed leaves the tree the same" "$same" "$(git -C "$ahead/two" rev-parse 'HEAD^{tree}')"
+  expect "ahead: its work is not merged by way of the other" "$(queue_in two --merge-tested | cut -d: -f1) $(leaves two 'git push') $(leaves two 'gh pr merge 5')" "test again 1 1"
+  git -C "$ahead/main" checkout -q -b local-next origin/next
+  git -C "$ahead/main" merge -q --no-ff -m two two
+  expect "ahead: nor by a merge in the main checkout" "$(leaves main 'git push origin HEAD:next')" 1
+  git -C "$ahead/main" reset -q --hard origin/next; git -C "$ahead/main" merge -q --no-ff -m one one
+  expect "ahead: the holder's own merge there may go" "$(leaves main 'git push origin HEAD:next')" 0
+  expect "ahead: given back, it says what the branch still has" "$(queue_in two --merge-done | grep -c "git reset --keep $own")" 1
+  git -C "$ahead/two" reset -q --keep "$own"
+  expect "ahead: gone back, it may push" "$(leaves two 'git push')" 0
+}
+
+# The holder changes its commit before it merges.
+ahead_changed_holder() {
+  builds_ahead
+  tests_in two; git -C "$ahead/one" commit -q --amend -m amended; lands one
+  queue_in one --merge-done > /dev/null; wait "$turn"
+  expect "ahead: a holder that changed its commit" "$(queue_in two --merge-tested | cut -d: -f1)" "test again"
+}
+
+# What was tested must be the commit, from the start to the end.
+ahead_dirty() {
+  builds_ahead
+  lands one; queue_in one --merge-done > /dev/null; wait "$turn"
+  untested() { queue_in two --merge-tested 2> /dev/null | sed -n '1s/:.*//p'; }
+  echo change >> "$ahead/two/two.txt"; tests_in two; git -C "$ahead/two" checkout -q two.txt
+  expect "ahead: an uncommitted change is not tested" "$(untested)" "not tested"
+  echo new > "$ahead/two/new.txt"; tests_in two; rm "$ahead/two/new.txt"
+  expect "ahead: nor is a new file" "$(untested)" "not tested"
+  tests_in two "echo change >> two.txt; git checkout -q two.txt"
+  expect "ahead: nor a change that was undone during the run" "$(untested)" "not tested"
+  tests_in two "git commit -q --allow-empty -m during"
+  expect "ahead: nor a commit during the run" "$(untested)" "not tested"
+  queue_in two true
+  expect "ahead: nor by another command" "$(untested)" "not tested"
+  tests_in two
+  expect "ahead: the commit itself is" "$(untested)" "tested"
+  queue_in two --merge-done > /dev/null
+}
+
+scenarios=(offer failed_run same_tree still_runs other_tree failed_holder changed_holder dirty)
+for name in "${scenarios[@]}"; do
+  (ahead="$bq/ahead-$name"; export XDG_STATE_HOME="$ahead/state"; "ahead_$name") > "$bq/ahead-$name.out" 2>&1 &
+done
+wait
+for name in "${scenarios[@]}"; do cat "$bq/ahead-$name.out"; fails=$((fails + $(grep -c '^FAIL ' "$bq/ahead-$name.out"))); done
+unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
+cd "$bq/one" || exit 1
+
 # A ticket of a plugin before 1.14.0 has no state: it goes by number, and nothing passes it.
 perl -e 'use Fcntl ":flock"; open my $f, ">", $ARGV[0]; flock $f, LOCK_EX; print $f "`old` in one (process 1)\n"; $f->flush; sleep 2' \
   -MIO::Handle "$bq/state/personal-rules/build-queue/1.ticket" & old=$!

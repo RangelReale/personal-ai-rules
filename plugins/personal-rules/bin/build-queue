@@ -7,6 +7,8 @@
 #   build-queue --on [<places>]             opts this computer in; <places> commands run at once (1)
 #   build-queue --off                       opts it out
 #   build-queue --merge-turn                waits for this repository's merge turn, or keeps it
+#   build-queue --merge-ahead               first in that line: waits until the work before it can be tested on
+#   build-queue --merge-tested              with the turn: whether what would merge has passed its tests
 #   build-queue --merge-done                gives it back
 #   build-queue --report [<days>]           how long commands waited and ran, and what ran again (7)
 #
@@ -18,7 +20,8 @@
 #
 #   build-queue --notice    SessionStart: tells the session which commands take turns
 #   build-queue --guard     PreToolUse of Bash: refuses such a command without build-queue in front,
-#                           and `gh pr merge` without the merge turn
+#                           `gh pr merge` without the merge turn, and a push of another session's
+#                           work that did not merge
 #
 # How it works: each command holds a ticket, a file named by its number in the line, and a lock (flock)
 # on it. The first <places> tickets whose lock is held run. The system drops a lock when its process
@@ -32,6 +35,15 @@
 # worktree, and the turn ends by itself after 20 minutes without a build-queue command there. A
 # command that waits or runs keeps it (a shared lock on that file). The commands of the worktree that
 # holds a turn go before all others that wait.
+#
+# Testing ahead: the first in the line for the turn may test on top of what merges before it, so that it
+# need not test again. A run of the holder's full tests notes its commit in the file of the turn when it
+# starts, if the target branch is in it (the holder is ready); a failed run takes that back.
+# `--merge-ahead` hands that commit to the first in line only, and notes it in the git folder of the
+# worktree (build-queue-ahead), with the commit to go back to. Every run of full tests notes the tree that
+# it tested in the history. `--merge-tested` compares that with what would merge. Equal trees are not
+# enough: when the holder gives up, its work is still in the waiting branch, and the target branch did not
+# change. So its commit must be in the target branch too, and until then the hook refuses to push it.
 use strict;
 use warnings;
 use Fcntl qw(:DEFAULT :flock);
@@ -56,10 +68,12 @@ elsif ($first eq '--off')    { turn_off() }
 elsif ($first eq '--notice') { notice() }
 elsif ($first eq '--guard')  { exit(eval { guard() } // 0) }
 elsif ($first eq '--merge-turn') { merge_turn() }
+elsif ($first eq '--merge-ahead')  { merge_ahead() }
+elsif ($first eq '--merge-tested') { exit(merge_tested()) }
 elsif ($first eq '--merge-done') { merge_done() }
 elsif ($first eq '--report')     { report($ARGV[1]) }
 elsif ($first =~ /^-/) {
-    print STDERR "usage: build-queue [<command>... | --status | --on [<places>] | --off | --merge-turn | --merge-done | --report [<days>]]\n";
+    print STDERR "usage: build-queue [<command>... | --status | --on [<places>] | --off | --merge-turn | --merge-ahead | --merge-tested | --merge-done | --report [<days>]]\n";
     exit($first eq '--help' ? 0 : 2);
 }
 else { run(@ARGV) }
@@ -131,19 +145,78 @@ sub has_merge_turn { return ($_[0] // '') =~ /^merge-turn:\s*true\b/m }
 sub target { return ($_[0] // '') =~ /^integration-branch:\s*["']?([\w.\/-]+)/m ? "`$1`" : 'the default branch' }
 
 # The git repository around the current folder: its id (one for all its worktrees), its name, this
-# worktree's folder and commit. Nothing outside a repository.
+# worktree's folder, git folder and commit. Nothing outside a repository.
 sub repository {
-    open(my $git, '-|', 'git rev-parse --path-format=absolute --git-common-dir --show-toplevel HEAD 2>/dev/null')
+    open(my $git, '-|', 'git rev-parse --path-format=absolute --git-common-dir --show-toplevel --git-dir HEAD 2>/dev/null')
         or return undef;
     chomp(my @lines = <$git>);
     close($git);
-    return undef if @lines < 2;
+    return undef if @lines < 3;
     s/\r$// for @lines;
-    my ($common, $top, $commit) = @lines;
+    my ($common, $top, $git_dir, $commit) = @lines;
     (my $id = $common) =~ s/[^A-Za-z0-9._-]+/-/g;
     my $name = basename($common) eq '.git' ? basename(dirname($common)) : basename($common);
-    return { id => substr($id, -150), name => $name, top => $top,
+    return { id => substr($id, -150), name => $name, top => $top, common => $common, git => $git_dir,
         commit => ($commit // '') =~ /^([0-9a-f]{7})/ ? $1 : '-' };
+}
+
+# What git prints in the folder $1 with the other arguments, or undef when it fails.
+sub git {
+    my ($dir, @arguments) = @_;
+    local ($!, $?);
+    my $pid = open(my $out, '-|') // return undef;
+    if (!$pid) {
+        open(STDERR, '>', '/dev/null');
+        $ENV{GIT_TERMINAL_PROMPT} = 0;
+        no warnings 'exec';
+        exec { 'git' } 'git', '-C', $dir, @arguments;
+        POSIX::_exit(127);
+    }
+    my $text = do { local $/; <$out> } // '';
+    close($out) or return undef;
+    chomp $text;
+    return $text;
+}
+
+# Whether the commit $2 is in the history of $3.
+sub contains { return defined git($_[0], 'merge-base', '--is-ancestor', $_[1], $_[2]) }
+
+# The branch into which the work of the record $2 merges, as git knows it in the folder $1:
+# `origin/next`, or `next` without a remote. Nothing when there is none.
+sub target_ref {
+    my ($top, $text) = @_;
+    my @names = ($text // '') =~ /^integration-branch:\s*["']?([\w.\/-]+)/m;
+    if (!@names) {
+        my $default = git($top, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD') // '';
+        @names = ($default =~ /^origin\/(.+)/, 'master', 'main');
+    }
+    for my $ref ((map { "origin/$_" } @names), @names) {
+        return $ref if defined git($top, 'rev-parse', '--verify', '--quiet', "$ref^{commit}");
+    }
+    return undef;
+}
+
+# Whether merging the commit $2 with the branch $3 gives the files of $2: nothing is left to bring in.
+# A conflict is no, and so is a git without `merge-tree --write-tree` (before 2.38).
+sub up_to_date {
+    my ($top, $commit, $ref) = @_;
+    my $merged = git($top, 'merge-tree', '--write-tree', '--no-messages', $commit, $ref) // return 0;
+    return $merged eq (git($top, 'rev-parse', "$commit^{tree}") // '');
+}
+
+# What a run in the folder $1 tests: its commit, its tree, and the state of each file. Undef when a file
+# is changed or new, as the tree does not say what is tested then.
+sub snapshot {
+    my ($top) = @_;
+    my $files = git($top, 'ls-files', '-z') // return undef;
+    # An edit that is undone before the run ends leaves the tree as it was, but not the file.
+    my $seen = join ' ', map { my @is = lstat("$top/$_"); -d _ ? () : join ':', @is[1, 2, 7, 9] if @is }
+        split /\0/, $files;
+    my ($commit, $tree) = split /\n/, git($top, 'rev-parse', 'HEAD', 'HEAD^{tree}') // return undef;
+    my $changes = git($top, '--no-optional-locks', 'status', '--porcelain', '--untracked-files=normal',
+        '--ignore-submodules=none');
+    return undef if !defined $changes || length $changes;
+    return { commit => $commit, tree => $tree, files => $seen };
 }
 
 # --- the line
@@ -210,7 +283,8 @@ sub state_of { return $_[0][1] =~ /\[(runs|waits|merges)\]\s*$/ ? $1 : '' }
 
 sub described {
     my ($ticket) = @_;
-    (my $text = $ticket->[1]) =~ s/(?:\s*\[(?:runs|waits|merges)\])?\s+$//;
+    # The line for a merge turn has the worktree's folder in a second line.
+    (my $text = (split /\n/, $ticket->[1])[0] // '') =~ s/(?:\s*\[(?:runs|waits|merges)\])?\s*$//;
     return ($text || 'a command') . (state_of($ticket) eq 'merges' ? ', has the merge turn' : '');
 }
 
@@ -242,7 +316,8 @@ sub status {
     print "nothing runs or waits\n" if defined $places && !@tickets;
     for my $turn (@turns) {
         my ($name, $holder, @waiting) = @$turn;
-        print "merge turn of $name: ", $holder ? $holder->{text} : 'free', "\n";
+        print "merge turn of $name: ", $holder ? $holder->{text} : 'free',
+            $holder && $holder->{ready} ne '-' ? ', tests ' . substr($holder->{ready}, 0, 7) : '', "\n";
         print "  waits: ", described($_), "\n" for @waiting;
     }
 }
@@ -255,15 +330,31 @@ sub holder {
     my ($id) = @_;
     my $path = "$state/turns/$id.holder";
     open(my $file, '+<', $path) or return undef;
-    my ($top, $text, $since, $waited, $name) = split /\n/, read_file($path) // '';
+    # A plugin that cannot test ahead writes and reads only the first five.
+    my ($top, $text, $since, $waited, $name, $ready, $ahead) = split /\n/, read_file($path) // '';
     my $holder = { path => $path, top => $top // '', text => $text // '', since => $since || 0,
-        waited => $waited || 0, name => $name // '' };
+        waited => $waited || 0, name => $name // '', ready => $ready || '-', ahead => $ahead || '-' };
     my $used = (stat($file))[9] // 0;
     # A command of that worktree waits or runs while this lock cannot be had.
     return $holder if !flock($file, LOCK_EX | LOCK_NB) || time - $used < $lease;
     close($file);
     end_turn($holder, 'expired', $used);
     return undef;
+}
+
+# Notes in the file of the turn of $1, when this worktree holds it: `ready`, the commit that is being
+# tested and merges next, and `ahead`, when
+# the tests were asked for that passed on top of another worktree's work. Call it from locked().
+sub note_in_turn {
+    my ($repository, %fields) = @_;
+    my $holder = holder($repository->{id});
+    return 0 unless $holder && $holder->{top} eq $repository->{top};
+    $holder->{$_} = $fields{$_} for keys %fields;
+    # In place: other processes hold their locks on this file.
+    open(my $file, '+<', $holder->{path}) or return 0;
+    write_text($file, join("\n", @$holder{qw(top text since waited name ready ahead)}) . "\n");
+    close($file);
+    return 1;
 }
 
 sub end_turn {
@@ -305,8 +396,8 @@ sub merge_turn {
         my @ahead;
         locked(sub {
             make_path($line, { mode => 0700 });
-            ($number, $ticket) = take_ticket($line, "$name in $where (process $$" . strftime(', since %H:%M)', localtime))
-                unless defined $number;
+            ($number, $ticket) = take_ticket($line, "$name in $where (process $$" . strftime(', since %H:%M)', localtime)
+                . "\n$repository->{top}") unless defined $number;
             my $holder = holder($repository->{id});
             if ($holder && $holder->{top} eq $repository->{top}) {
                 utime(undef, undef, $holder->{path});
@@ -326,13 +417,19 @@ sub merge_turn {
         last if $result;
         my $for = join '', map { "\n  " . described($_) } @ahead;
         if ($for ne $said) {
-            print STDERR "build-queue: waits for the merge turn of $name. Ahead of it:$for\n";
+            print STDERR "build-queue: waits for the merge turn of $name. Ahead of it:$for\n",
+                "`build-queue --merge-ahead` ends when this worktree is first in line and can test on top of that.\n";
             $said = $for;
         }
         select(undef, undef, undef, 1);
     }
     unlink("$line/$number.ticket") if defined $number;
     print "$result\n";
+    if ($result =~ /now$/ && borrowed($repository, target_ref($repository->{top}, $text))) {
+        print "This branch has the work in it that was to merge before it. Run `build-queue --merge-tested`: it says ",
+            "whether to merge, or to go back and test again.\n";
+        return;
+    }
     printf "Bring the branch up to date with %s, run the full tests, merge, then run `build-queue --merge-done`, "
         . "also when a test fails. The turn ends by itself after %d minutes without a build-queue command.\n",
         target($text), $lease / 60 if $result =~ /now$/;
@@ -344,11 +441,214 @@ sub merge_done {
     my $had = -d $state && (locked(sub {
         my $holder = holder($repository->{id});
         return 0 unless $holder && $holder->{top} eq $repository->{top};
-        end_turn($holder, 'done', time);
+        # Tested before the turn: no second run was needed.
+        my $ahead = $holder->{ahead} ne '-' && $holder->{ahead} <= $holder->{since};
+        end_turn($holder, $ahead ? 'ahead' : 'done', time);
         return 1;
     }))[0];
+    my ($dir, $text) = record_of($repository->{top});
+    my $ref = target_ref($repository->{top}, $text);
+    my $borrowed = borrowed($repository, $ref);
     print $had ? "the merge turn of $repository->{name} is free\n"
         : "this worktree does not have the merge turn of $repository->{name}\n";
+    if ($borrowed && !$borrowed->{merged}) {
+        print "This branch still has $borrowed->{commit} of $borrowed->{where} in it, which did not merge. ",
+            go_back($repository, $borrowed, $ref), "\n";
+    }
+    else { unlink("$repository->{git}/build-queue-ahead") }
+}
+
+# --- testing ahead of the merge turn
+
+# The work of another worktree that `--merge-ahead` gave to this one and that is in its branch: its
+# commit, this worktree's own last commit before, the other's name, whether it merged into $2, and
+# whether the branch had it before (it was stacked on it). Undef when there is none.
+sub borrowed {
+    my ($repository, $ref) = @_;
+    my ($commit, $own, $where) = split /\n/, read_file("$repository->{git}/build-queue-ahead") // return undef;
+    my $top = $repository->{top};
+    return undef unless $where && contains($top, $commit, 'HEAD');
+    return { commit => $commit, own => $own, where => $where, stacked => contains($top, $commit, $own),
+        merged => defined $ref && contains($top, $commit, $ref) };
+}
+
+# How to get the work $2 out of the branch again, as text for a message.
+sub go_back {
+    my ($repository, $borrowed, $ref) = @_;
+    return "This branch was stacked on it before, so it merges only after it." if $borrowed->{stacked};
+    my @later = split /\n/, git($repository->{top}, 'rev-list', '--reverse', '--no-merges', 'HEAD',
+        "^$borrowed->{own}", "^$borrowed->{commit}", defined $ref ? "^$ref" : ()) // '';
+    return "Go back to this branch's own last commit: `git reset --keep $borrowed->{own}`"
+        . (@later ? ", then `git cherry-pick @later` for what was committed after it" : '') . '.';
+}
+
+# What both commands need: the repository, the text of its record and its target branch. Says why not.
+sub merging {
+    my $repository = repository();
+    if (!$repository) { print STDERR "build-queue: not in a git repository\n"; exit 2 }
+    my ($dir, $text) = record_of($repository->{top});
+    my $why = !has_merge_turn($text) ? "$repository->{name} did not opt in"
+        : !defined places() ? 'build-queue is off on this computer' : undef;
+    if (defined $why) { print "no merge turn: $why\n"; exit 1 }
+    my $ref = target_ref($repository->{top}, $text);
+    if (!defined $ref) { print "git does not know ", target($text), " here: run `git fetch origin`\n"; exit 1 }
+    return ($repository, $text, $ref);
+}
+
+# Waits until this worktree is the first in line and the holder of the turn is ready, and says on which
+# commit to test. Only the first: more would pile up on work that may still fail.
+sub merge_ahead {
+    my ($repository, $text, $ref) = merging();
+    my ($top, $name) = @$repository{qw(top name)};
+    if (my $borrowed = borrowed($repository, $ref)) {
+        if (!$borrowed->{merged}) {
+            print "this branch already has $borrowed->{commit} of $borrowed->{where} in it, which did not merge. ",
+                "If this worktree still waits, go on with that one. Else: ", go_back($repository, $borrowed, $ref), "\n";
+            exit 1;
+        }
+    }
+    my ($absent, $said) = (0, 0);
+    while (1) {
+        if (!defined places()) { print "no merge turn: build-queue is off on this computer\n"; exit 1 }
+        my ($holder, @line);
+        locked(sub {
+            $holder = holder($repository->{id});
+            my $line = "$state/turns/$repository->{id}.line";
+            @line = map { (split /\n/, $_->[1])[1] // '' } tickets(undef, $line) if -d $line;
+        });
+        if ($holder && $holder->{top} eq $top) {
+            print "nothing to test ahead: the merge turn of $name is this worktree's\n";
+            return;
+        }
+        # `--merge-turn` may have been started at the same time as this.
+        $absent = (grep { $_ eq $top } @line) ? 0 : $absent + 1;
+        if ($absent > 10) {
+            print "this worktree does not wait for the merge turn of $name: start `build-queue --merge-turn` first\n";
+            exit 1;
+        }
+        if ($holder && @line && $line[0] eq $top && $holder->{ready} ne '-'
+            && (git($holder->{top}, 'rev-parse', 'HEAD') // '') eq $holder->{ready}
+            && up_to_date($top, $holder->{ready}, $ref)) {
+            my $where  = basename($holder->{top});
+            my $branch = git($holder->{top}, 'symbolic-ref', '--short', 'HEAD') // 'none';
+            my $own    = git($top, 'rev-parse', 'HEAD') // die "build-queue: $top has no commit\n";
+            open(my $out, '>', "$repository->{git}/build-queue-ahead")
+                or die "build-queue: $repository->{git}/build-queue-ahead: $!\n";
+            print $out "$holder->{ready}\n$own\n$where\n";
+            close($out) or die "build-queue: $repository->{git}/build-queue-ahead: $!\n";
+            print "test ahead on $holder->{ready}\nworktree: $holder->{top}\nbranch: $branch\n",
+                "It merges before this worktree and is being tested. In this worktree: `git merge --no-edit $ref`, ",
+                "`git merge --no-edit $holder->{ready}`, then the full tests through build-queue. Do not push: ",
+                "that work may still fail. When the merge turn is yours, run `build-queue --merge-tested`. ",
+                "On a conflict that you cannot resolve: `git merge --abort`, `git reset --keep $own`, and wait for the turn.\n";
+            return;
+        }
+        print STDERR "build-queue: waits until this worktree is first in line and the one before it tests\n" if !$said++;
+        select(undef, undef, undef, 1);
+    }
+}
+
+# The full tests of the tree $2 in the worktree $1, by their last result: (passed, failed,
+# when the last one of those that passed was asked for).
+sub tests_of {
+    my ($top, $tree) = @_;
+    $top =~ s/\s+/ /g;
+    my (%last, %asked);
+    for (split /\n/, read_file($history) // '') {
+        my ($kind, $asked, $in, $result, $command, $tested) = (split /\t/)[0, 1, 3, 6, 8, 9];
+        next unless $kind eq 'run' && ($tested // '') eq $tree && $in eq $top;
+        ($last{$command}, $asked{$command}) = ($result, $asked);
+    }
+    my @passed = grep { $last{$_} eq '0' } sort keys %last;
+    my ($latest) = sort { $b <=> $a } map { $asked{$_} } @passed;
+    return (\@passed, [grep { $last{$_} ne '0' } sort keys %last], $latest);
+}
+
+# Whether a command of this worktree waits or runs: each holds a shared lock on this file until it has
+# written its result.
+sub runs_here {
+    my ($repository) = @_;
+    open(my $file, '+<', "$repository->{git}/build-queue-runs") or return 0;
+    return !flock($file, LOCK_EX | LOCK_NB);
+}
+
+# Whether what would merge now is what the full tests of this worktree passed on. Returns the exit code:
+# 0 when it is. Waits for tests that still run.
+sub merge_tested {
+    my ($repository, $text, $ref) = merging();
+    my $top = $repository->{top};
+    my $said = 0;
+    while (1) {
+        if (!(locked(sub { note_in_turn($repository, ahead => '-') }))[0]) {
+            print "this worktree does not have the merge turn of $repository->{name}\n";
+            return 1;
+        }
+        if (defined git($top, 'remote', 'get-url', 'origin')) {
+            # Another worktree may fetch at the same time.
+            my $fetched = git($top, 'fetch', '--quiet', 'origin') // (sleep(2) && git($top, 'fetch', '--quiet', 'origin'));
+            if (!defined $fetched) { print "cannot tell: `git fetch origin` failed\n"; return 1 }
+        }
+        my ($commit, $tree) = split /\n/, git($top, 'rev-parse', 'HEAD', 'HEAD^{tree}') // '';
+        my $borrowed = borrowed($repository, $ref);
+        my $why = $borrowed && !$borrowed->{merged}
+            ? "$borrowed->{commit} of $borrowed->{where} is in this branch, and it did not merge into $ref"
+            : !up_to_date($top, $commit, $ref) ? "merged with $ref, this branch has other files than now" : undef;
+        if (defined $why) {
+            locked(sub { note_in_turn($repository, ready => '-') });
+            print "test again: $why. ", $borrowed ? go_back($repository, $borrowed, $ref) . ' ' : '',
+                "Then `git merge --no-edit $ref`, and run the full tests. Stop those that still run.\n";
+            return 1;
+        }
+        # In this order: a run writes its result before it stops being one.
+        my $runs = runs_here($repository);
+        my ($passed, $failed, $asked) = tests_of($top, $tree);
+        my $list = sub { join '', map { "\n  $_" } @_ };
+        if (@$failed) {
+            locked(sub { note_in_turn($repository, ready => '-') });
+            print "failed on this tree:", $list->(@$failed), "\nDo not merge. A run that was only stopped can run again.\n";
+            return 1;
+        }
+        if ($runs) {
+            locked(sub { note_in_turn($repository, ready => $commit) });
+            print STDERR "build-queue: this tree is the one that merges. Waits for its tests\n" if !$said++;
+            # The target branch may move meanwhile, so all is compared again after it.
+            do { select(undef, undef, undef, 1) } while runs_here($repository) && !@{ (tests_of($top, $tree))[1] };
+            next;
+        }
+        if (!@$passed) {
+            print "not tested: this tree is the one that merges, but no full test passed on it. Run them now.\n";
+            return 1;
+        }
+        locked(sub { note_in_turn($repository, ready => $commit, ahead => $borrowed ? $asked : '-') });
+        print "tested: merging into $ref gives the tree $tree, on which these passed:", $list->(@$passed), "\n",
+            "Merge now when that is all of the full tests. Else run the others first.\n";
+        return 0;
+    }
+}
+
+# The work of another session that a push from the folder $1 would publish though it did not merge: what
+# `borrowed` says, for this worktree or another one whose branch is in this one. Undef when there is none.
+sub unmerged_work {
+    my ($dir, $text) = @_;
+    chdir($dir) or return undef;
+    my $repository = repository() or return undef;
+    my ($top, $common) = @$repository{qw(top common)};
+    my @worktrees = ($common);
+    if (opendir(my $folder, "$common/worktrees")) {
+        push @worktrees, map { "$common/worktrees/$_" } grep { !/^\./ } readdir($folder);
+        closedir($folder);
+    }
+    my $ref;
+    for my $git_dir (grep { -f "$_/build-queue-ahead" } @worktrees) {
+        $ref //= target_ref($top, $text);
+        my $borrowed = borrowed({ %$repository, git => $git_dir }, $ref) or next;
+        next if $borrowed->{merged} || $borrowed->{stacked};
+        return { %$borrowed, back => go_back($repository, $borrowed, $ref) } if $git_dir eq $repository->{git};
+        # The holder's own work is in its own branch, also where it merges: only both together are the other's.
+        return { %$borrowed, back => 'Take that merge out again.' }
+            if contains($top, $borrowed->{own}, 'HEAD') && !contains($top, $borrowed->{own}, $borrowed->{commit});
+    }
+    return undef;
 }
 
 # A shared lock on the turn that the worktree $1 holds, which keeps it; undef when it holds none.
@@ -365,7 +665,7 @@ sub keep_turn {
 # --- how long it took
 
 # Adds a line to the history: kind (run, turn), when it was asked for, repository, worktree, seconds
-# waited, seconds taken, result, commit, command. It stays on this computer. Call it from locked().
+# waited, seconds taken, result, commit, command, and for full tests the tree that they tested. It stays on this computer. Call it from locked().
 sub note {
     my @fields = @_;
     for (@fields) { $_ //= '-'; s/\s+/ /g }
@@ -408,6 +708,7 @@ sub report {
         $group->{total}  += $took;
         $group->{again}  += $again;
         $group->{failed} += $kind eq 'run' ? $result ne '0' : $result eq 'expired';
+        $group->{ahead}  += $result eq 'ahead';
     }
     if (!%runs && !%turns) { print "nothing ran through build-queue in the last $days days\n"; return }
     print "Last $days days. Times are medians; `again` counts runs after the same command had passed in that worktree.\n";
@@ -421,9 +722,9 @@ sub report {
     }
     for my $name (sort keys %turns) {
         my $group = $turns{$name};
-        printf "merge turns of %s: %d, waited %s, held %s, %d ended by themselves\n", $name,
+        printf "merge turns of %s: %d, waited %s, held %s, %d ended by themselves, %d needed no second run\n", $name,
             scalar @{ $group->{took} }, duration(median(@{ $group->{waited} })),
-            duration(median(@{ $group->{took} })), $group->{failed};
+            duration(median(@{ $group->{took} })), $group->{failed}, $group->{ahead};
     }
 }
 
@@ -454,6 +755,13 @@ sub run {
     my $repository = repository();
     my $asked      = time;
     my $turn;    # the open file that keeps this worktree's merge turn
+    my ($dir, $text) = $repository ? record_of($repository->{top}) : ();
+    my $merges = has_merge_turn($text);
+    my $full   = $merges && is_heavy(join(' ', @command), heavy($text));
+    my $here;    # the open file that says that this worktree waits or runs
+    if ($merges && open($here, '>>', "$repository->{git}/build-queue-runs")) {
+        until (flock($here, LOCK_SH)) { last unless $!{EINTR} }
+    }
     locked(sub { ($number, $ticket) = take_ticket($state, "$me [waits]") });
 
     my $waited = 0;
@@ -481,6 +789,14 @@ sub run {
         $waited = 1;
     }
     print STDERR "build-queue: $name starts\n" if $waited;
+    my $tests = $full ? snapshot($repository->{top}) : undef;
+    if ($tests && $turn) {
+        # The full tests of the worktree that merges next start: the first in line may test on top of it.
+        my $ref      = target_ref($repository->{top}, $text);
+        my $borrowed = borrowed($repository, $ref);
+        locked(sub { note_in_turn($repository, ready => $tests->{commit}) })
+            if defined $ref && (!$borrowed || $borrowed->{merged}) && up_to_date($repository->{top}, $tests->{commit}, $ref);
+    }
     my $started = time;
 
     # A signal between the fork and its result must not be lost, so it is handled only after.
@@ -497,14 +813,29 @@ sub run {
     $child = $pid;
     POSIX::sigprocmask(POSIX::SIG_SETMASK(), $before);
 
+    # The turn may come while the command runs: from then on, it keeps it.
+    if ($merges && !$turn) {
+        $SIG{ALRM} = sub {
+            local ($!, $?, $@);
+            eval { locked(sub { $turn = keep_turn($repository) }) };
+            alarm 1 unless $turn;
+        };
+        alarm 1;
+    }
     # The place is free when the command has ended, not when it is asked to.
     until (waitpid($pid, 0) == $pid) { last unless $!{EINTR} }
     my $result = $?;
+    alarm 0;
     $child = undef;
+    my $took = time - $started;
+    # A tree counts as tested only when it was the same, without a change, from the start to the end.
+    my $after = $tests ? snapshot($repository->{top}) : undef;
+    my $tree  = $after && !(grep { $after->{$_} ne $tests->{$_} } keys %$tests) ? $tests->{tree} : '-';
     locked(sub {
         note('run', $asked, $repository ? @$repository{qw(name top)} : (basename(getcwd() // '?'), '-'),
-            $started - $asked, time - $started, $result & 127 ? 128 + ($result & 127) : $result >> 8,
-            $repository ? $repository->{commit} : '-', $name);
+            $started - $asked, $took, $result & 127 ? 128 + ($result & 127) : $result >> 8,
+            $tests ? substr($tests->{commit}, 0, 7) : $repository ? $repository->{commit} : '-', $name, $tree);
+        note_in_turn($repository, ready => '-') if $result && $full;
         # The time to use the turn again starts now.
         $turn = keep_turn($repository);
         utime(undef, undef, "$state/turns/$repository->{id}.holder") if $turn;
@@ -555,6 +886,7 @@ sub notice {
     print "**One worktree at a time merges here.** Before the full tests of a merge, run ",
         "`build-queue --merge-turn` in the background: it ends when the turn is yours. Then merge in ",
         target($text), ", test, merge, and run `build-queue --merge-done`, also when a test fails. ",
+        "While it waits, `build-queue --merge-ahead` says when to test on top of what merges first. ",
         "`/personal-rules:mmp` does all this.\n" if has_merge_turn($text);
 }
 
@@ -584,6 +916,18 @@ sub matches {
     return $command =~ /^$regex(?:\s|$)/s;
 }
 
+# The simple commands in the shell command line $1 that the patterns after it name.
+sub heavy_commands {
+    my ($line, @patterns) = @_;
+    return grep {
+        my $simple = $_;
+        !(grep { /^!(.*)/ && matches($simple, $1) } @patterns) && grep { !/^!/ && matches($simple, $_) } @patterns;
+    } simple_commands($line);
+}
+
+# Whether the command line $1 is one of the full tests: a repository without a list has no other sign.
+sub is_heavy { my ($line, @patterns) = @_; return !@patterns || heavy_commands($line, @patterns) > 0 }
+
 # Whether the worktree around the folder $1 holds its repository's merge turn.
 sub has_turn {
     my ($dir) = @_;
@@ -610,13 +954,21 @@ sub guard {
     }
     my ($dir, $text) = record_of($cwd // getcwd() // '.') or return 0;
     my @patterns = heavy($text);
-    my (@found, $merges);
+    my @found = map { 'build-queue ' . (length > 80 ? substr($_, 0, 77) . '...' : $_) }
+        heavy_commands($command, @patterns);
+    my ($merges, @leaves);    # @leaves: the folders whose work leaves this computer
     for my $simple (simple_commands($command)) {
-        $merges = 1 if matches($simple, 'gh pr merge');
-        next if grep { /^!(.*)/ && matches($simple, $1) } @patterns;
-        next unless grep { !/^!/ && matches($simple, $_) } @patterns;
-        push @found, 'build-queue ' . (length $simple > 80 ? substr($simple, 0, 77) . '...' : $simple);
+        if (matches($simple, 'gh pr merge')) { $merges = 1; push @leaves, $dir }
+        next unless $simple =~ /^git ((?:-[cC] (?:'[^']*'|"[^"]*"|\S+) )*)push(?:\s|$)/;
+        my ($to) = $1 =~ /-C ('[^']*'|"[^"]*"|\S+)/;
+        $to =~ s/^(['"])(.*)\1$/$2/ if defined $to;
+        push @leaves, !defined $to ? $dir : $to =~ /^\// ? $to : ($cwd // $dir) . "/$to";
     }
+    my $unmerged;
+    if (has_merge_turn($text)) { $unmerged //= unmerged_work($_, $text) for @leaves }
+    print STDERR "This branch has $unmerged->{commit} of $unmerged->{where} in it, which another session was to merge ",
+        "first and which is not in ", target($text), " as this repository knows it. Do not push or merge it. If it did ",
+        "merge, run `git fetch origin`. Else: $unmerged->{back}\n" if $unmerged;
     print STDERR "Heavy commands take turns on this computer. Put build-queue in front, and run it in the ",
         "background, as it may wait:\n", map { "  $_\n" } @found if @found;
     $merges = 0 if !has_merge_turn($text) || $command =~ /\bMERGE_TURN=none\b/ || has_turn($dir);
@@ -624,5 +976,5 @@ sub guard {
         "Run `build-queue --merge-turn` in the background until it ends, bring the branch up to date with ",
         target($text), ", run the full tests, and merge then. Only a change that no build or test reads, or a ",
         "pull request into another branch, needs no turn: put MERGE_TURN=none in front of gh for it.\n" if $merges;
-    return @found || $merges ? 2 : 0;
+    return @found || $merges || $unmerged ? 2 : 0;
 }
