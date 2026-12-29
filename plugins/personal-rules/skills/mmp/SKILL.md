@@ -94,19 +94,44 @@ Not for a change that no build or test reads: it needs no turn, and merges with
 1. **First, without the turn:** compile what the change touches, on each platform that it touches and
    this system can build, and run the tests of the changed code. A mistake found here blocks nobody.
 2. `build-queue --merge-turn`, in the background: it ends when the turn is this worktree's. When it
-   says `no merge turn`, skip the rest of this list.
+   says `no merge turn`, skip the rest of this list. **While it waits,** follow "Test ahead of the turn"
+   below.
 3. Bring the branch up to date as in 2b, with the target branch. Note its commit
    (`git rev-parse origin/<target>`).
-4. Run the checks below, each heavy one through `build-queue`: they pass what else waits.
+4. Run the checks below, each heavy one through `build-queue`: they pass what else waits. Start all of
+   them at once, each in the background, so that no command of another session starts between them.
 5. **A failure, a conflict that you cannot resolve, or a question to the user:** run
    `build-queue --merge-done` at once. Fix it without the turn, then start at 1 again.
 6. **Right before the merge** in step 4: `build-queue --merge-turn` again. If it does not say `still`,
-   the turn had ended: go on from 3 when it is yours. Then `git fetch origin`. If the target branch
+   the turn had ended: go on from 3 when it is yours. After testing ahead, run
+   `build-queue --merge-tested` again, and merge only on exit 0. Else `git fetch origin`. If the target branch
    moved since 3 (a merge without a turn, or from another computer), look at
    `git diff --name-only <noted commit> origin/<target>`. Merge when those files cannot affect this
    change: documents, or a component that neither uses it nor is used by it. Else go on from 3.
 7. After the merge, and whenever the run stops: `build-queue --merge-done`, in the worktree's folder and
    before it is removed.
+
+**Test ahead of the turn.** The first in line can test on top of the work that merges before it, and then
+needs no tests of its own when its turn comes:
+
+1. Commit everything first, also the changelog fragment and the entry in `untested.d/`: a commit after the
+   tests makes another tree, which counts as not tested. Then run `build-queue --merge-ahead`, in the
+   background beside `--merge-turn`. It ends when this worktree is first in line and the holder of the turn tests, and names that commit
+   (`test ahead on <commit>`). With any other answer, only wait for the turn.
+2. Merge the target branch and that commit into this branch, as it says. On a conflict that you cannot
+   resolve, go back as it says and wait for the turn.
+3. Run the checks below through `build-queue`, all of them. **Do not push** and do not open a pull request:
+   the other work may still fail, and the hook refuses the push until it merged.
+4. A failure here: look first whether it comes from this branch's own work. Fix that, commit, and test
+   again. What the other branch causes is for its session.
+5. When `--merge-turn` ends, run `build-queue --merge-tested` at once, in the background. It fetches, and
+   waits for tests that still run.
+   - exit 0, `tested:` and the checks that passed on the tree that merges. When all of the checks below are
+     in that list, merge without another run; else run the missing ones first. Then go on at 6 above.
+   - exit 1, `test again:`. The other work did not merge, or something else merged too. Stop the runs of
+     this worktree that still go, go back to this branch's own last commit with the commands that it
+     prints, then go on at 3 above.
+   - exit 1, `not tested:` or `failed on this tree:`. Run the checks, or go on at 5 above.
 
 Run the repository's checks before anything leaves the machine: `task check` if the Taskfile has
 it, else the commands in `CLAUDE.md`, else the language skill's "Check a change". **A change that no

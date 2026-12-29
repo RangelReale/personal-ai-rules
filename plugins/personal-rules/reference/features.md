@@ -136,6 +136,33 @@ the record, on a computer with the build queue on, one worktree at a time does t
 - The hook refuses `gh pr merge` in a worktree without the turn. `MERGE_TURN=none gh pr merge` is for a
   change that no build or test reads, and for a pull request into another branch.
 
+**Testing ahead of the turn.** The first in line may test on top of the work that merges before it. When
+that merges unchanged, the tree (all files of a commit, as git names them) is the one that was tested, and
+nothing runs again. It makes the wait between merges shorter; it does not save computer time.
+
+- `build-queue --merge-ahead` ends when this worktree is the first in line and the holder of the turn is
+  ready, and names the holder's worktree, branch and commit. Ready means that a command of the list
+  `build-queue` started in the holder's worktree during its turn, on a commit without uncommitted changes
+  that has the target branch in it. The queue notes that itself, and takes it back when a run fails.
+- Only the first in line gets it, and only for the holder's commit. A longer chain would lose more runs
+  with each failure.
+- The session merges the target branch and that commit into its own branch, does not push, and queues its
+  full tests. The holder's commands still go first.
+- Each run of a command of the list notes the tree that it tested, in the history. It counts only when
+  nothing was uncommitted or new, and no tracked file was written and no commit made, from its start to its
+  end. What a run writes itself must therefore be ignored by git.
+- With the turn, `build-queue --merge-tested` fetches, waits for tests that still run, and exits with 0 when
+  merging into the target branch gives a tree on which they passed. It lists them: the session compares
+  the list with the checks that it must run.
+- Equal trees are not enough. When the holder gives up, the target branch does not change, so the trees are
+  equal although the holder's work is in the branch. So its commit must have merged too. Otherwise the
+  command says how to go back to the branch's own last commit.
+- Until that commit merged, the hook refuses `git push` and `gh pr merge` in the waiting worktree, and in
+  every worktree into which its branch was merged. Only Claude Code has the hook.
+
+`build-queue --report` says how many merges needed no second run. It needs git 2.38 or newer; with an older
+one, or while the holder's session has a plugin without this, each session tests in its own turn.
+
 Two computers do not see each other's turn, so `/personal-rules:mmp` looks once more, right before the
 merge, whether the target branch moved. It is for stage `early` and for a repository with an
 `integration-branch`. Where CI tests before the merge, use the merge queue: waiting for CI is no
