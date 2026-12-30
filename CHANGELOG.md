@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.16.0] - 2026-12-30
+
+### Added
+
+- `/personal-rules:release <name>` releases a part of a repository that has versions and tags of its own,
+  such as `my-app/v1.2.0`. The record lists these parts in `other-releases`, and `check` looks at them.
+  Without a name, the command asks which one to release.
+- `release-publish.yml` and `update-manifest.yml` add an optional `package`, the Android package
+  name, to each `.apk` entry of `assets` in `update.json`. When it cannot be read, the release
+  warns and leaves it out.
+
 ## [1.15.0] - 2026-12-29
 
 ### Added
