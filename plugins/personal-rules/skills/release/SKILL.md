@@ -1,11 +1,17 @@
 ---
 name: release
-description: Cut a release - raises the version (patch, minor or major), merges the changelog fragments, gets the version change onto master by the repository's stage, then pushes the vX.Y.Z tag that starts the release workflow. Use when asked to release, cut a release or tag a version.
-argument-hint: "patch | minor | major | X.Y.Z[-rc.N]"
+description: Cut a release - raises the version (patch, minor or major), merges the changelog fragments, gets the version change onto master by the repository's stage, then pushes the vX.Y.Z tag that starts the release workflow. Also releases a part of the repository that has versions and tags of its own (other-releases in .github/personal-rules.yml). Use when asked to release, cut a release or tag a version.
+argument-hint: "[<name of another release>] patch | minor | major | X.Y.Z[-rc.N]"
 disable-model-invocation: true
 ---
 
 # Release
+
+**Which release?** When the record (`.github/personal-rules.yml`) has `other-releases`, the repository
+releases more than itself, and each entry has versions and tags of its own. The first word of the
+argument, or the user's words, may name one: follow "A release with tags of its own" below in place of
+these steps. When nothing says which, ask, with the last version of each and what changed since. Never
+take the repository's own by default.
 
 1. Read `.github/personal-rules.yml` (stage, language, features). With `ci`, run
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/ci-paused.sh"` (resolved as in step 3): on `ci=paused` the
@@ -46,6 +52,35 @@ disable-model-invocation: true
    Watch the `Release` run (`gh run watch`), then report the release URL
    (`gh release view v<version> --json url`) and send a push notification with the outcome.
 8. Clean up the worktree and the branch.
+
+## A release with tags of its own
+
+An entry of `other-releases` in the record. Its fields are in
+[reference/features.md](../../reference/features.md), "Other releases". The tag is the version: this
+release changes no manifest, leaves `CHANGELOG.md` and `changelog.d/` to the repository's own releases,
+and needs no worktree before the tag.
+
+1. `git fetch origin --tags`. With `ci`, look at `ci-paused.sh` as in step 1 above.
+2. Find the last version: the highest one among the tags that start with `tag` or `old-tag`
+   (`git tag --list '<tag>[0-9]*'`, and the same for `old-tag`). A tag whose run failed counts too: its
+   version is never used again. Without any tag it is `0.0.0`.
+3. Show what changed since that tag:
+   `git log --first-parent --format='- %s' <last tag>..origin/master -- <path>`. When it prints nothing,
+   say so and ask whether to release anyway. Work out the new version as in step 2 above, and refuse one
+   that is not greater than the last.
+4. Look at `workflow` on `origin/master` (`git show origin/master:.github/workflows/<workflow>`): its
+   `on: push: tags:` must match the new tag. If it does not, stop: the tag would start nothing.
+5. Tag and push only the tag, always with `tag` and never with `old-tag`:
+   `git tag -a <tag><version> origin/master -m "<name> v<version>"`, then `git push origin <tag><version>`.
+   With `integration-branch`, `origin/master` holds only what was promoted: say what still waits.
+6. Watch its run: `gh run list --workflow <workflow> --branch <tag><version>`, then `gh run watch <run>`.
+   When it fails, re-run only a flaky job; a fix goes to `master` and gets the next version.
+7. Read the release (`gh release view <tag><version> --json url,assets`) and compare its files with those
+   of the last one. Report the URL and every file that is missing, also `update.json` when the workflow
+   makes one. A warning of the run (`gh run view <run>`) goes into the report too.
+8. Do what `after` says, as a change of its own in a worktree, merged by the repository's stage. When it
+   changes something that runs, such as the version that a server deploys, show the change and ask before
+   the merge. Skip it when the release failed.
 
 ## With an integration branch
 

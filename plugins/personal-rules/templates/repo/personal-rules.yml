@@ -25,3 +25,11 @@ custom: []
 #     build: bash tools/port/tv/build.sh   # other only: builds it without signing
 #     release-only: true    # only the release builds it; CI has no job for it
 components: []
+# Parts with versions and tags of their own, for /personal-rules:release <name>:
+# other-releases:
+#   - name: my-app
+#     tag: my-app/v         # what stands before the version in its tags
+#     old-tag: my-app-v     # optional: the same for older tags, only to find the last version
+#     path: apps/my-app     # its files: one or more paths separated by spaces
+#     workflow: my-app-release.yml   # the workflow that the tag starts
+#     after: Change the version in deploy/compose.yaml.   # optional: what follows a release
