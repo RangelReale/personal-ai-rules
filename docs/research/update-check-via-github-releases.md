@@ -166,7 +166,7 @@ Add an optional step that generates **`update.json`** and uploads it as a releas
     "windows-x86_64": { "url": "...", "sha256": "...", "size": 123 },
     "macos-aarch64":  { "url": "...", "sha256": "...", "size": 123 },
     "linux-x86_64":   { "url": "...", "sha256": "...", "size": 123 },
-    "android":        { "url": "...", "sha256": "...", "size": 123 }
+    "android":        { "url": "...", "sha256": "...", "size": 123, "package": "..." }
   }
 }
 ```
@@ -178,6 +178,7 @@ The `//` comment is only for this example; the real file is plain JSON.
   because "latest" excludes them.
 - The platform keys are a fixed vocabulary (`{os}-{arch}` plus `android`/`ios`), mapped from asset
   names by the workflow so the apps never parse asset names.
+- `package` is the Android package name. It is optional, and only `.apk` files have it.
 - Optional later: a signature of `update.json` (minisign) for apps that self-update.
 - Fallback for repositories without the manifest: the REST `releases/latest` endpoint, with the
   same fields mapped from `tag_name`, `body`, `html_url` and `assets`.

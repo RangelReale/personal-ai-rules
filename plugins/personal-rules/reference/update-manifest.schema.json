@@ -31,7 +31,12 @@
           "name": { "type": "string" },
           "url": { "type": "string", "format": "uri" },
           "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-          "size": { "type": "integer", "minimum": 0 }
+          "size": { "type": "integer", "minimum": 0 },
+          "package": {
+            "description": "The Android package name, for an .apk file only; absent when the release could not read it",
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$"
+          }
         }
       }
     }
