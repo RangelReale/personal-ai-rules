@@ -482,9 +482,20 @@ for f in app-1.2.0-x86_64-pc-windows-msvc.zip app-1.2.0-x86_64-unknown-linux-gnu
   SHA256SUMS.txt app-1.2.0-x86_64-pc-windows-msvc.zip.sig; do
   echo "$f" > "dist/$f"
 done
+# A fake Android SDK: aapt2 of the newest stable version prints $AAPT2_OUT and exits with $AAPT2_EXIT.
+for v in 9.0.0 36.0.0 36.1.0 37.0.0-rc1; do
+  mkdir -p "sdk/build-tools/$v"
+  # shellcheck disable=SC2016 # the script expands them
+  printf '#!/bin/sh\necho "%s $*" >> "$AAPT2_LOG"\nprintf "%%b\\n" "$AAPT2_OUT"\nexit "$AAPT2_EXIT"\n' "$v" \
+    > "sdk/build-tools/$v/aapt2"
+  chmod +x "sdk/build-tools/$v/aapt2"
+done
+mkdir -p sdk/build-tools/38.0.0 empty-sdk # a version without aapt2, and an SDK without build tools
 update() { # prints the exit code; update.json is in $tmp/u
-  rm -f update.json
-  RUNNER_TEMP=$tmp/u TAG=v1.2.0 VERSION=1.2.0 PRERELEASE=${PRERELEASE:-false} \
+  rm -f update.json aapt2.log
+  ANDROID_HOME=${SDK-$tmp/u/sdk} AAPT2_LOG=$tmp/u/aapt2.log AAPT2_OUT=${AAPT2_OUT-com.example.app} \
+    AAPT2_EXIT=${AAPT2_EXIT:-0} \
+    RUNNER_TEMP=$tmp/u TAG=v1.2.0 VERSION=1.2.0 PRERELEASE=${PRERELEASE:-false} \
     UPDATE_ASSETS=${UPDATE_ASSETS:-} SERVER_URL=https://github.com GH_REPO=o/app \
     bash "$tmp/update.sh" > out 2>&1
   echo $?
@@ -507,6 +518,27 @@ expect "update.json: has every field the schema requires" \
   "$(jq -r --argjson s "$(cat "$schema")" '. as $m | [$s.required[] | select(. as $k | $m | has($k) | not)] | length' update.json | tr -d '\r')" 0
 expect "update.json: no extra fields" \
   "$(jq -r --argjson s "$(cat "$schema")" '[keys[] | select(. as $k | $s.properties | has($k) | not)] | length' update.json | tr -d '\r')" 0
+entry=$(jq -c '.properties.assets.additionalProperties' "$schema")
+expect "update.json: every asset fits the schema's fields" \
+  "$(jq -r --argjson s "$entry" '[.assets[] | . as $a | ($s.required - keys) + (keys - ($s.properties | keys)) | .[]] | length' update.json | tr -d '\r')" 0
+expect "update.json: an apk has its package" "$(uj '.assets.android.package')" com.example.app
+expect "update.json: package fits the schema's pattern" \
+  "$(jq -r --argjson s "$entry" '.assets.android.package | test($s.properties.package.pattern)' update.json | tr -d '\r')" true
+expect "update.json: only an apk has a package" "$(uj '.assets | to_entries[] | select(.value | has("package")) | .key')" android
+expect "update.json: aapt2 of the newest stable build tools, once" "$(cat aapt2.log)" \
+  "36.1.0 dump packagename dist/app-v1.2.0.apk"
+expect "update.json: package under another key" \
+  "$(UPDATE_ASSETS='quest *.apk' update) $(uj '.assets.quest.package')" "0 com.example.app"
+no_package() { # the exit code, whether android has a package, and the warnings about it
+  echo "$(update) $(uj '.assets.android | has("package")') $(grep -c '::warning::update.json: no package for app-v1.2.0.apk' out)"
+}
+expect "update.json: no ANDROID_HOME, no package" "$(SDK='' no_package)" "0 false 1"
+expect "update.json: no aapt2, no package" "$(SDK=$tmp/u/empty-sdk no_package)" "0 false 1"
+expect "update.json: aapt2 fails, no package" "$(AAPT2_EXIT=1 no_package)" "0 false 1"
+expect "update.json: aapt2 prints nothing, no package" "$(AAPT2_OUT='' no_package)" "0 false 1"
+expect "update.json: aapt2 prints no package name" "$(AAPT2_OUT='error: bad file' no_package)" "0 false 1"
+expect "update.json: aapt2 prints more than the name" "$(AAPT2_OUT='com.example.app\n::error::x' no_package)" "0 false 1"
+expect "update.json: aapt2's output is not repeated" "$(grep -c '::error::' out)" 0
 expect "update.json: prerelease" "$(PRERELEASE=true update) $(uj .prerelease)" "0 true"
 expect "update.json: update-assets" "$(UPDATE_ASSETS=$'windows-x86_64 *.zip\n android *.apk\n' update) $(uj '[.assets | to_entries[] | "\(.key)=\(.value.name)"] | join(" ")')" \
   "0 android=app-v1.2.0.apk windows-x86_64=app-1.2.0-x86_64-pc-windows-msvc.zip"

@@ -128,6 +128,31 @@ jobs:
             esac
           }
 
+          # The Android package name of dist/$1, read by aapt2 of the newest stable build tools.
+          # Best effort: prints nothing and warns when it cannot be read; the release goes on.
+          package_name() {
+            local dir v newest='' name
+            for dir in "${ANDROID_HOME:-}"/build-tools/*/; do
+              [ -n "${ANDROID_HOME:-}" ] && [ -x "${dir}aapt2" ] || continue
+              v=$(basename "$dir")
+              [[ $v =~ ^[0-9]+(\.[0-9]+)*$ ]] || continue
+              newest=$(printf '%s\n' "$newest" "$v" | sort -V | tail -n 1)
+            done
+            if [ -z "$newest" ]; then
+              echo "::warning::update.json: no package for $1: no aapt2 in ANDROID_HOME/build-tools" >&2
+              return 0
+            fi
+            if ! name=$("$ANDROID_HOME/build-tools/$newest/aapt2" dump packagename "dist/$1" 2> /dev/null); then
+              echo "::warning::update.json: no package for $1: aapt2 $newest cannot read the file" >&2
+              return 0
+            fi
+            if ! [[ $name =~ ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$ ]]; then
+              echo "::warning::update.json: no package for $1: aapt2 $newest printed no valid package name" >&2
+              return 0
+            fi
+            echo "$name"
+          }
+
           names=()
           if [ -d dist ]; then
             for f in dist/*; do [ -f "$f" ] && names+=("${f#dist/}"); done
@@ -170,10 +195,13 @@ jobs:
           assets='{}'
           for key in "${!file[@]}"; do
             n=${file[$key]}
-            assets=$(jq -c --arg k "$key" --arg n "$n" --arg base "$base" \
+            package=
+            case ${n,,} in *.apk) package=$(package_name "$n") ;; esac
+            assets=$(jq -c --arg k "$key" --arg n "$n" --arg base "$base" --arg package "$package" \
               --arg sha "$(sha256sum "dist/$n" | cut -d' ' -f1)" \
               --argjson size "$(wc -c < "dist/$n" | tr -d ' ')" \
-              '. + {($k): {name: $n, url: ($base + "/" + ($n | @uri)), sha256: $sha, size: $size}}' \
+              '. + {($k): ({name: $n, url: ($base + "/" + ($n | @uri)), sha256: $sha, size: $size}
+                + if $package == "" then {} else {package: $package} end)}' \
               <<< "$assets")
           done
           notes=

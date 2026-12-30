@@ -561,6 +561,9 @@ Release side:
   (`gh release download <tag> -p update.json -O -`): a platform missing from `assets`, or linked
   to the wrong file (an archive where an installer exists), is `differs`; fix it with
   `update-assets`.
+- Each entry of `assets` has `name`, `url`, `sha256` and `size`. An `.apk` entry also has
+  `package`, the Android package name, when the release could read it. It is optional: a missing
+  `package` is not `differs`.
 - With `release` in `custom`: the release attaches an `update.json` that matches the schema, to
   the release that `releases/latest` points at. Two ways, chosen with the user:
   - the publish job moves to `release-publish.yml` (`update-manifest: true`, the release's own
