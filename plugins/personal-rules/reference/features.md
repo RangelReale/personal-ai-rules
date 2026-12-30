@@ -42,6 +42,13 @@ components:           # other parts, each in its own folder, built on the main c
     path: ports/tizen tools/port/tizen   # one or more paths, separated by spaces
     build: bash tools/port/tizen/build.sh # other only: builds it without signing
     release-only: true # optional: only the release builds it; CI has no job for it
+other-releases:       # parts with versions and tags of their own ("Other releases")
+  - name: my-app      # what `/personal-rules:release my-app minor` calls it
+    tag: my-app/v     # what stands before the version in its tags: my-app/v1.2.0
+    old-tag: my-app-v # optional: the same for older tags, only to find the last version
+    path: apps/my-app # its files: one or more paths, separated by spaces
+    workflow: my-app-release.yml # the workflow that the tag starts
+    after: Change the version in deploy/compose.yaml. # optional: what follows a release
 ```
 
 **Main language and components.** Most repositories have one main language at the root: it holds
@@ -52,6 +59,13 @@ main code changing, and takes its version from the tag. A component's `name` nam
 artifacts; the first of its `path`s is its main folder. `other` covers every platform without a
 skill of its own: the record names the one command that builds it (`build`), and the repository's
 `CLAUDE.md` holds its specifics.
+
+**Other releases.** A part of the repository that is released apart from it, with versions of its own, is
+an entry of `other-releases`, and not a component: a component takes the version of the repository's tag.
+The repository writes its workflow. `/personal-rules:release <name>` finds the last version by its tags,
+tags `master` and watches the workflow. End `tag` with `/v`: rrapps reads only `vX.Y.Z` and
+`<prefix>/vX.Y.Z`. The repository's own `v*` tags must not start its workflow, nor its tags the
+repository's `release.yml`.
 
 **Custom workflows.** A repository whose CI or release does more than the templates can (signing
 for several stores, a platform matrix of its own, a release script) lists that feature in
@@ -478,6 +492,10 @@ With `release` in `custom`, audit "Custom workflows" below instead of the first 
   (placeholders as in `ci`), listed in `publish`'s `needs`. An `other` component uploads its
   package as an artifact named `release-<name>`, which `publish` attaches.
 - With `ci`: the release gate (see `ci`, "Tiered CI").
+- Other releases: for each entry of `other-releases`, every path of `path` exists, and so does
+  `.github/workflows/<workflow>`, which starts on tags that begin with `tag` and not on `v*`. A `tag`
+  that does not end with `/v` is `ℹ️`: rrapps does not see those releases. A workflow that starts on tags
+  with a prefix, with no entry here, is `ℹ️` too: propose one. Never compare such a workflow with a template.
 - Release environment (when `release-environment` is not empty and a release job signs): the
   environment exists; create it, after asking, with
   `gh api -X PUT repos/{owner}/{repo}/environments/release`, then limit it to release tags:
