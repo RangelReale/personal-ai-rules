@@ -1,0 +1,2 @@
+- The `android` skill points to the shared Android guide, which names one set of versions for all apps. New apps start with it, and existing ones move only when asked.
+- The `rust` skill says the same of its Rust version.
