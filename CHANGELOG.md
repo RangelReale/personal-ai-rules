@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.17.0] - 2026-12-31
+
+### Added
+
+- The `android` skill points to the shared Android guide, which names one set of versions for all apps. New apps start with it, and existing ones move only when asked.
+- The `rust` skill says the same of its Rust version.
+
 ## [1.16.0] - 2026-12-30
 
 ### Added
