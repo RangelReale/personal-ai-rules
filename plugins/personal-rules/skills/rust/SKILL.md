@@ -9,8 +9,10 @@ description: Build and code rules for Rust projects and Cargo workspaces. Use wh
 
 - Pin the toolchain exactly in `rust-toolchain.toml` (`channel = "1.98.1"`,
   `components = ["rustfmt", "clippy"]`), and set `rust-version` to the same version. A floating
-  channel lets a new clippy lint fail CI on a branch that changed nothing. Raise the pin in a
-  change of its own.
+  channel lets a new clippy lint fail CI on a branch that changed nothing. New projects use
+  this version, as each other one takes up to 2 GB. Existing ones may stay on an older version until
+  the user asks to move them, in a change of its own. A project may use a newer one for a feature
+  that it needs, named in a comment beside it.
 - Edition 2024. The version lives once, in `[workspace.package] version`; member crates use
   `version.workspace = true`. Set `publish = false` unless a crate is published.
 - Workspace lints in `[workspace.lints]` (`unsafe_code = "deny"`, `missing_docs = "warn"`,

@@ -20,6 +20,11 @@ section adds to them.
   `kotlinOptions`. Java source/target 17; build with JDK 21 (CI uses Temurin 21).
 - All versions in `gradle/libs.versions.toml` with plugin aliases. Versions are pinned on purpose:
   do not raise them as a side effect of other work.
+- One set of versions for all apps (Gradle, AGP, Kotlin, Compose, `compileSdk`, `targetSdk`, NDK) is in the
+  [Android guide](https://github.com/RangelReale/personal-ai-shared/blob/master/app-guides/android.md):
+  read it before creating an app or changing one of these versions. New apps start with the set.
+  Existing ones may stay on older versions until the user asks to move them. An app may use a newer
+  one for a feature that it needs, named in a comment beside the version.
 - Commit `gradlew` executable (`git update-index --chmod=+x gradlew`) and keep the `gradlew` LF /
   `*.bat` CRLF rules in `.gitattributes`.
 - `.gitignore`: `.gradle/ build/ local.properties .idea/ *.iml .kotlin/ captures/`.
