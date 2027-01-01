@@ -192,9 +192,28 @@ merge, whether the target branch moved. It is for stage `early` and for a reposi
 | `editorconfig` | `.editorconfig` exists | copy `templates/repo/editorconfig` |
 | `claude-md` | `CLAUDE.md` (or `AGENTS.md` imported by it) exists with a Commands section | create from `templates/repo/CLAUDE.md`, filled from what the repository shows; ask the user for what you cannot tell |
 | `readme` | `README.md` exists, says what the project is, and ends with an `## Author` section giving the name and email | write a short one: name, one paragraph, how to install or build, license, then `## Author` with `<git config user.name> <<git config user.email>>`; on an existing README, append only the missing Author section |
+| `icon` | a project that has an icon anywhere (an app, a website's favicon, a logo) has it in the standard place too ("The icon file") | copy or render it there; a project without an icon needs none |
 | `local-refs` | no tracked file names a local path, LAN address or personal detail (`git grep -nIE '[A-Za-z]:\\\\(Users\|prog)\|/Users/[a-z]\|/home/[a-z]\|192\\.168\\.'`) | report each hit; move the fact to `CLAUDE.local.md` or replace it with an invented sample |
 | `default-branch` | the default branch is `master` or `main` | report only |
 | `local-skills` | no `.claude/skills/<name>` duplicates a plugin command (`mmp`, `release`) | report it; the plugin's `/personal-rules:<name>` works by stage. Remove the local copy only on the user's yes, after carrying its repository-specific steps (extra checks, labels, required check names) into `CLAUDE.md` |
+
+### The icon file
+
+`docs/icon.png` is the icon of the repository, in every language and stage. Tools that show a
+repository, such as rrapps and favdir, look there first and guess only without it.
+
+- A square PNG of 512×512 px (at least 256). `docs/icon.svg` instead when the icon is drawn as an SVG;
+  both only when the PNG is rendered from that SVG, and then tools take the PNG.
+- It is a copy for people and tools. The files that the build needs (`.ico`, `.icns`, launcher icons,
+  favicons) stay where the build wants them.
+- One per repository, at its root: a component gets none of its own.
+- Keep it in step: a change to the icon updates it in the same commit. `check` reports `missing`, or
+  `differs: icon file older than the icon` when a commit touched the icon's source after it
+  (`git log -1 --format=%ct`).
+- CI treats `docs/` as documentation, so updating it starts no build.
+- To make it, copy the 512 px image that the project already has, or render its SVG
+  (`rsvg-convert -w 512 -h 512`), and look at the result. An Android icon made only of XML: the
+  Android skill's "Icon file".
 
 ## Language items (the main language, and each component)
 
@@ -203,8 +222,8 @@ code. For a component, check inside its `path`.
 
 - `android`: `gradle/libs.versions.toml`; `gradlew` executable in git (`git ls-files -s gradlew`
   shows `100755`); no hard-coded `versionName`/`versionCode` (they come from `-PappVersion`).
-  As the main language: `docs/icon.png` (or `docs/icon.svg`) exists, square and at least 256 px,
-  and no commit touched the launcher icon after it (`git log -1 --format=%ct` of
+  As the main language, the base item `icon` always applies, and its source is the launcher icon:
+  no commit touched that after the icon file (`git log -1 --format=%ct` of
   `app/src/main/res/mipmap-*/ic_launcher*`, `app/src/main/res/drawable*/ic_launcher*` and
   `app/src/main/ic_launcher-playstore.png` is not newer than that of `docs/icon.*`); otherwise
   `missing` or `differs: icon file older than the launcher icon`, fixed as the skill's "Icon file"
