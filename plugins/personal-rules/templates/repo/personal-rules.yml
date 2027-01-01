@@ -1,6 +1,7 @@
 # personal-rules: what this repository opted into. /personal-rules:check audits against it, and
 # the always-on rules read `stage` to decide how work reaches master.
 version: __RULES_VERSION__  # personal-rules version last applied
+display-name: __DISPLAY_NAME__  # the name people know it by, such as My App; tools show it
 stage: early                # early: merge locally, no CI | established: PR-only master, CI result required
 language: __LANGUAGE__      # the main language, which holds the version: android | rust | go | cpp | none
 # library: true             # rust or go: a library, so a release publishes notes and no files
@@ -28,6 +29,7 @@ components: []
 # Parts with versions and tags of their own, for /personal-rules:release <name>:
 # other-releases:
 #   - name: my-app
+#     display-name: My App
 #     tag: my-app/v         # what stands before the version in its tags
 #     old-tag: my-app-v     # optional: the same for older tags, only to find the last version
 #     path: apps/my-app     # its files: one or more paths separated by spaces

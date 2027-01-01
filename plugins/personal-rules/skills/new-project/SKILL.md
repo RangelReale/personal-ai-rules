@@ -20,13 +20,14 @@ The reference for every file is [reference/features.md](../../reference/features
    - the features (multi-select), with **release** and **changelog** preselected (listed first and
      marked recommended); `license` (MIT), `dependabot` and `ci` unselected. Say that `ci` normally
      waits until `/personal-rules:establish`;
-   - the name and one-line description, if the argument and the folder do not give them.
+   - the display name (the name people see, such as `My App`) and the one-line description. Propose a
+     display name from the argument or the folder.
 2. If the folder is not a git repository: `git init -b master`. If it has commits, this is not a
    new project: run `/personal-rules:check` instead and stop.
 3. Write, in this order (work directly on `master` only for the very first commit of an empty
    repository; after that, use a worktree):
-   - `.github/personal-rules.yml` from the template: `stage: early`, the language, the features,
-     the components, `release-environment: release`, `version` = the plugin's version;
+   - `.github/personal-rules.yml` from the template: `stage: early`, the display name, the language,
+     the features, the components, `release-environment: release`, `version` = the plugin's version;
    - for each component, its folder and the gitignore lines for generated files (Android:
      `<path>/app/src/main/jniLibs/`);
    - the base items: `.gitignore`, `.gitattributes`, `.editorconfig`, `CLAUDE.md`, `README.md`;

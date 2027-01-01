@@ -87,10 +87,12 @@ gets the main CI and release jobs. Apps for other platforms in sub-folders are *
 Android app (`apps/<name>-android`, `ports/android`) bundling a Rust or Go native library, or an iOS
 port (`ports/ios`). Each component gets its own CI and release job, which runs when its folder or the
 main code changed, and takes its version from the tag. iOS exists only as a component: it has no
-skill of its own, and its build is the component's own script.
+skill of its own, and its build is the component's own script. `display-name` is the name people know the
+project by; every repository has one.
 
 ```yaml
 # .github/personal-rules.yml
+display-name: My App
 language: rust
 components:
   - { name: android, language: android, path: apps/android, native: rust }
