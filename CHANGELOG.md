@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.19.0] - 2027-01-01
+
+### Added
+
+- The record has a required `display-name`: the name people know a project by, such as `My App`, which tools
+  such as rrapps show. Entries of `other-releases` have their own. `/personal-rules:check` reports a repository
+  without one and proposes the name, and `/personal-rules:new-project` asks for it.
+
 ## [1.18.0] - 2027-01-01
 
 ### Added
