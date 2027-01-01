@@ -15,6 +15,7 @@ replace every `__RULES_REF__` in a template with it (for example `v0.1.0`).
 
 ```yaml
 version: 0.1.0        # personal-rules version last applied
+display-name: My App  # required: the name people know the project by ("Display name")
 stage: early          # early | established
 language: rust        # the main language: android | rust | go | cpp | none
 library: false        # rust or go: the repository is a library, so a release publishes no files
@@ -44,12 +45,20 @@ components:           # other parts, each in its own folder, built on the main c
     release-only: true # optional: only the release builds it; CI has no job for it
 other-releases:       # parts with versions and tags of their own ("Other releases")
   - name: my-app      # what `/personal-rules:release my-app minor` calls it
+    display-name: My App # required: the name people know this part by
     tag: my-app/v     # what stands before the version in its tags: my-app/v1.2.0
     old-tag: my-app-v # optional: the same for older tags, only to find the last version
     path: apps/my-app # its files: one or more paths, separated by spaces
     workflow: my-app-release.yml # the workflow that the tag starts
     after: Change the version in deploy/compose.yaml. # optional: what follows a release
 ```
+
+**Display name.** `display-name` is the name that people see: spaces and capitals as the project writes
+them (`Triage for ClassApp`, not `classapptriage`). Tools that list repositories, such as rrapps, show it
+instead of guessing from file names. Every repository has one, also a library, whose name may equal the
+repository's. Keep it on one line, without a version or a tagline, and not translated. Quote it when it
+holds `: ` or ` #`, or starts with a character that YAML reserves. Components have none: they share the
+project's. An entry of `other-releases` has its own.
 
 **Main language and components.** Most repositories have one main language at the root: it holds
 the version, its CI job is `build`, and its release job builds the main files. Apps for other
@@ -76,6 +85,8 @@ personal-rules` header line was written by the project: never replace it with a 
 
 Missing record: survey the repository and show the guess; write the file only after the user
 confirms.
+- Display name: what the app calls itself (Android `app_name`, `CFBundleDisplayName`, a `productName`),
+  else the title of `README.md` without its icon and tagline, else the repository's name.
 - Main language: the manifest at the root (`Cargo.toml`, `go.mod`, `CMakeLists.txt`, or
   `settings.gradle.kts`/`build.gradle.kts` for a standalone Android app).
 - Components: every folder below the root with a `gradlew` (android; `native` from the main
@@ -187,6 +198,7 @@ merge, whether the target branch moved. It is for stage `early` and for a reposi
 | id | check | fix |
 |---|---|---|
 | `record` | `.github/personal-rules.yml` exists and parses; `version` is not newer than the plugin | write it (see above) |
+| `display-name` | the record has a `display-name` that is not empty, and so does each entry of `other-releases`; it is the name that the app or `README.md` shows ("Display name") | propose the name as for a missing record, and write it once the user confirms |
 | `gitignore` | `.gitignore` has every line of `templates/repo/gitignore` | append the missing lines, with the comment |
 | `gitattributes` | `.gitattributes` exists and starts with a `* text=auto` rule | copy `templates/repo/gitattributes`; if one exists, add only missing lines |
 | `editorconfig` | `.editorconfig` exists | copy `templates/repo/editorconfig` |
@@ -748,6 +760,7 @@ One line per item, grouped (Base, Language and components, Features, Stage):
 
 ```
 ✅ gitattributes        ok
+❌ display-name         missing: README.md says "My App"
 ⚠️ ci                   differs: not tiered (windows, macos on every pull request); run-name missing; ref v0.1.0 < v0.3.0; webos built only at release; platform code in shared files (src/audio.rs)
 ✅ release              ok (custom: tag check, 9 platforms, notes from CHANGELOG.md)
 ➖ license              not a feature of this repository
