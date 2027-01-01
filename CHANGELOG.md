@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.18.0] - 2027-01-01
+
+### Added
+
+- Every repository with an icon keeps a copy of it in `docs/icon.png` (512×512, or `docs/icon.svg`), not only
+  Android apps, so that tools such as rrapps and favdir find it without guessing. `/personal-rules:check`
+  reports when it is missing or older than the icon.
+
 ## [1.17.0] - 2026-12-31
 
 ### Added
